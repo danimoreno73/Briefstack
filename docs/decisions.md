@@ -8937,3 +8937,29 @@ choice of reserve provider, was nowhere in the phase; step 41 adds it.
   `cancelled`; a test holds the mark's clearing open and fails without
   the fix. Left as it was: in that window of milliseconds a discard or a
   rerun is still refused (`build.wrongState`) until the flag drops.
+- **`busy` in `GET /api/health`** (asked by the server, 2026-11-28: it
+  updates itself each night to the latest `v*` tag and must not restart
+  with work under way). One number, read from memory only (no file, so
+  the route stays instant and cannot fail on a disk error): one for each
+  creation not finished, task in `running` or `checking` (a build's cards
+  included), build planning or with its loop running, improvement session,
+  improvement round being checked (the safety review, build, lint and tests
+  after the session) and improvement real check running, and the chat while
+  it answers. Readings of the conservative side: a creation waiting for the
+  user's answer counts (a restart leaves it interrupted), and so does a task
+  round waiting for one, with no time limit (server.md tells a waiting
+  script to have a limit of its own); a running build counts once even
+  between cards, since its joins and their checks run in its loop while the
+  card's task is a `proposal`; a paused build counts 0 (with
+  `buildsAutoResume` its pause survives a restart; without it, as for any
+  restart, it is left interrupted). A card's round counts both in its task
+  and in its build: the number says how much, not how many sessions; only
+  `0` matters to a restart. Not counted: the short git steps of an apply or
+  a revert. Nothing else is added to the answer, and the route stays open
+  without a session in server mode and behind the token in local mode, as
+  before; that open number tells anyone on the tailnet how active the
+  server is, as the request asks. New read-only accessors:
+  `BuildManager.workingIds()`, `ChatManager.answering()` and
+  `ImprovementManager.workingCount()` (from the review of part B, I1: an
+  improvement's checks after its session and its real check were not
+  counted).

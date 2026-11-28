@@ -96,7 +96,24 @@ text use those. The security rejections above send `{ "code" }` only.
 
 ### `GET /api/health`
 
-`200 { "ok": true, "version": "0.1.0" }`
+`200 { "ok": true, "version": "0.1.0", "busy": 0 }`
+
+`busy` (step 41): how much work is under way in this server now, so that
+something which restarts it (a server that updates itself) can wait for
+`0`. It counts one for each creation not finished (a restart leaves it
+interrupted), each task running a round or checks (a build's cards
+included), each build planning or with its loop running (its cards, its
+joins and their checks, a wait for a free slot), the improvement session,
+an improvement round being checked and each improvement real check
+running, and the chat while it answers. A build paused, interrupted or
+finished counts 0 (a restart keeps a usage pause only with
+`buildsAutoResume`; without it the build is left interrupted); a build that
+resumes by itself after a restart counts again once it runs. A creation
+waiting for the user's answer, and a task round waiting for one, count
+with no time limit. Not counted: the short git steps of an apply or a
+revert (tasks, builds, improvements). It is read from memory, never from files, and the
+answer holds nothing else. In server mode the route answers without a
+session; in local mode it needs the token, as every `/api` route.
 
 ### `GET /api/claude` and `GET /api/claude?refresh=1`
 

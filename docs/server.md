@@ -129,6 +129,21 @@ sign-in (it is not renewed by use): then sign in again. A device unused for
 15 minutes for everybody, the right secret included. Settings lists the
 signed-in devices: sign one out, or sign out every device.
 
+**Before restarting or updating it.** `GET /api/health` answers without a
+session: `{ "ok": true, "version": "...", "busy": <n> }`. `busy` counts the
+work under way now: creations not finished, task rounds and checks
+running (a build's cards included), builds planning or running,
+improvements at work, the chat while it answers ([api.md](api.md), "GET
+/api/health"). A restart cuts what it counts: a script that restarts or
+updates the container can wait until `busy` is `0`, for example from the
+host with `curl -s http://127.0.0.1:4870/api/health`. A build paused for
+usage counts `0`, and with `buildsAutoResume` it keeps its timer across
+the restart. Some things count for long: a running build until it pauses
+or ends (hours), and a creation or a task round left waiting for your
+answer until you answer or cancel it. A script that waits for `0` should
+have a limit of its own. Anyone who reaches the server can read `busy`
+(it needs no session): it tells how active briefstack is, nothing more.
+
 ## 4. Files and settings
 
 Everything below is under `BRIEFSTACK_HOME` (`~/.briefstack` by default).

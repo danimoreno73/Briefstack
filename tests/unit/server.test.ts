@@ -129,7 +129,8 @@ describe('web server', () => {
     expect((await send(s, '/api/health', { headers: { [TOKEN_HEADER]: 'x'.repeat(43) } })).status).toBe(401);
     const ok = await send(s, '/api/health', { headers: withToken(s) });
     expect(ok.status).toBe(200);
-    expect(JSON.parse(ok.body)).toEqual({ ok: true, version: VERSION });
+    // `busy` (step 41): nothing at work in this bare server.
+    expect(JSON.parse(ok.body)).toEqual({ ok: true, version: VERSION, busy: 0 });
   });
 
   it('needs our own origin on mutating API calls (CSRF)', async () => {

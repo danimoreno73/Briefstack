@@ -223,6 +223,11 @@ export class ChatManager {
 
   // ---- talking
 
+  /** Whether the chat is answering now (a session at work), for `GET /api/health`'s `busy` (step 41). */
+  answering(): boolean {
+    return this.status === 'thinking';
+  }
+
   /** Sends the user's message. Refused with `chat.busy` while the chat is still answering. */
   async send(raw: string): Promise<void> {
     if (this.status === 'thinking') throw new BriefstackError('chat.busy', {});

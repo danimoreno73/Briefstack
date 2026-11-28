@@ -89,6 +89,8 @@ export class ImprovementManager {
   private chain: Promise<unknown> = Promise.resolve();
   private gateTimer: NodeJS.Timeout | undefined;
   private readonly checking = new Set<string>();
+  /** Proposals whose round is being checked (the safety review, build, lint and tests in the worktree). */
+  private readonly finishing = new Set<string>();
   private closed = false;
   private readonly now: () => Date;
 
@@ -151,6 +153,15 @@ export class ImprovementManager {
   /** The running session's proposal id, if any. */
   activeId(): string | undefined {
     return this.active?.id;
+  }
+
+  /**
+   * Work under way now, for `GET /api/health`'s `busy` (step 41): the
+   * session, a round's checks after it (the safety review, build, lint and
+   * tests), and each real check running. In memory only.
+   */
+  workingCount(): number {
+    return (this.active === undefined ? 0 : 1) + this.finishing.size + this.checking.size;
   }
 
   async list(): Promise<ProposalSummary[]> {
@@ -292,7 +303,11 @@ export class ImprovementManager {
     this.active = { id: record.id, handle };
     void handle.done
       .catch((error: unknown): ImproveRunOutcome => ({ kind: 'failed', error: error instanceof Error ? error.message : String(error) }))
-      .then((outcome) => this.serial(() => this.finishRound(record.id, round, outcome)))
+      .then((outcome) => {
+        // Counted as work from the session's end to the round's checks' end (health's busy; review of step 41, B, I1).
+        this.finishing.add(record.id);
+        return this.serial(() => this.finishRound(record.id, round, outcome)).finally(() => this.finishing.delete(record.id));
+      })
       .catch(() => undefined);
   }
 

@@ -116,11 +116,37 @@ interface ServerAuth {
   routes: RouteTable;
 }
 
+/**
+ * How much work is under way in this server now, for `GET /api/health`
+ * (step 41: a server that updates itself waits while it is not 0). One for
+ * each: creation not finished (a restart leaves it interrupted), task
+ * running a round or checks (a build's cards included), build planning or
+ * with its loop running (its joins and their checks run there), improvement
+ * session, improvement round being checked and improvement real check, and
+ * the chat while it answers. In memory only: no file is read,
+ * so it answers at once, and only the number leaves the server.
+ */
+export function busyCount(parts: {
+  creations?: Pick<CreationManager, 'activeIds'> | undefined;
+  tasks?: Pick<TaskManager, 'activeIds'> | undefined;
+  builds?: Pick<BuildManager, 'workingIds'> | undefined;
+  improvements?: Pick<ImprovementManager, 'workingCount'> | undefined;
+  chat?: Pick<ChatManager, 'answering'> | undefined;
+}): number {
+  return (
+    (parts.creations?.activeIds().length ?? 0) +
+    (parts.tasks?.activeIds().length ?? 0) +
+    (parts.builds?.workingIds().length ?? 0) +
+    (parts.improvements?.workingCount() ?? 0) +
+    (parts.chat?.answering() === true ? 1 : 0)
+  );
+}
+
 /** Read-only and mutating `/api` routes, as `METHOD /path` (`:name` segments are parameters). */
 function apiRoutes(options: WebServerOptions, auth: ServerAuth | undefined): RouteTable {
   const pathEnv = options.pathEnv ?? systemPathEnv();
   return [
-    ['GET /api/health', (_req, res) => sendJson(res, 200, { ok: true, version: VERSION })],
+    ['GET /api/health', (_req, res) => sendJson(res, 200, { ok: true, version: VERSION, busy: busyCount(options) })],
     // Phase 12: how the page signs in. Only the mode and whether this request is signed in, never anything else.
     ['GET /api/server/state', (req, res) => sendJson(res, 200, auth === undefined ? { mode: 'local' } : { mode: 'server', signedIn: auth.deviceOf(req) !== undefined })],
     ...(auth?.routes ?? []),

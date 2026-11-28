@@ -197,6 +197,28 @@ describe('the web server in server mode', () => {
     expect(JSON.parse(state.body)).toEqual({ mode: 'server', signedIn: false });
   });
 
+  it('health says how much work is under way, without a session, and nothing but that number (step 41)', async () => {
+    const work = { creations: ['c1'], tasks: ['t1', 't2'], builds: ['b1'], improvement: 1, answering: true };
+    server = await startWebServer({
+      port: 0,
+      uiDir: path.join(dir, 'ui'),
+      token: TOKEN,
+      server: mode(),
+      pathEnv: pathEnv(),
+      creations: { activeIds: () => work.creations } as never,
+      tasks: { activeIds: () => work.tasks } as never,
+      builds: { workingIds: () => work.builds } as never,
+      improvements: { workingCount: () => work.improvement } as never,
+      chat: { answering: () => work.answering } as never,
+    });
+    const health = async () => JSON.parse((await send(server as WebServer, '/api/health', { headers: { host: NAME } })).body) as Record<string, unknown>;
+    const busy = await health();
+    expect(Object.keys(busy).sort()).toEqual(['busy', 'ok', 'version']);
+    expect(busy).toMatchObject({ ok: true, busy: 6 });
+    Object.assign(work, { creations: [], tasks: [], builds: [], improvement: 0, answering: false });
+    expect(await health()).toMatchObject({ ok: true, busy: 0 });
+  });
+
   it('listens on 127.0.0.1 in local mode', async () => {
     server = await startWebServer({ port: 0, uiDir: path.join(dir, 'ui'), token: TOKEN });
     expect(server.address).toBe('127.0.0.1');

@@ -642,6 +642,23 @@ describe('the loop (M4)', () => {
     }
   });
 
+  it('workingIds: a build planning or with its loop running is at work; once cancelled it is not (health\'s busy, step 41)', async () => {
+    const s = setup({ script: slow });
+    try {
+      expect(s.builds.workingIds()).toEqual([]);
+      const id = await planned(s);
+      await s.builds.start(id, start(PLAN));
+      await until(() => s.tasks.activeIds().length === 1);
+      expect(s.builds.workingIds()).toEqual([id]);
+      await s.builds.cancel(id);
+      await until(async () => (await s.builds.get(id)).state === 'cancelled');
+      await until(() => s.builds.workingIds().length === 0);
+    } finally {
+      await s.builds.shutdown();
+      await s.tasks.shutdown();
+    }
+  });
+
   it('a build already recorded cancelled is not shown as still cancelling while its mark is being cleared', async () => {
     // The window seen once on Linux CI (step 41): `finishCancel` saves `cancelled`, then clears the mark and only then
     // drops its flag; a read in between showed `cancelled` and `cancelling` together. Held open here on purpose.

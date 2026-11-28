@@ -72,8 +72,11 @@ describe('ChatManager', () => {
     expect(first.card).toMatchObject({ kind: 'startCreation', idea: 'A recipe box' });
     expect(world.creations.list()).toHaveLength(0);
     expect((await c.view()).status).toBe('thinking');
+    // Health's busy counts the chat while it answers (step 41).
+    expect(c.answering()).toBe(true);
     c.confirm(first.id, 'confirm');
     await idle(c);
+    expect(c.answering()).toBe(false);
     expect(world.creations.list().map((creation) => creation.idea)).toEqual(['A recipe box']);
     const confirmed = (await c.view()).messages.find((message) => message.confirmation?.id === first.id);
     expect(confirmed?.confirmation).toMatchObject({ state: 'confirmed', sources: [expect.objectContaining({ kind: 'creation' })] });

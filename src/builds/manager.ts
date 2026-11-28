@@ -294,6 +294,16 @@ export class BuildManager {
   }
 
   /**
+   * Builds at work in this process now: planning, or with their loop
+   * running (cards at work, a join and its checks, a wait for a free slot).
+   * A paused, interrupted or finished build has no loop. In memory only, for
+   * `GET /api/health`'s `busy` (step 41).
+   */
+  workingIds(): string[] {
+    return [...this.live.entries()].filter(([, l]) => l.planning !== undefined || l.loop !== undefined).map(([id]) => id);
+  }
+
+  /**
    * Plans a build: the project's preconditions (as a task's, and no open
    * build or task), its brief at the default branch's head, then the
    * planner session in the background. Returns the new build, `planning`.

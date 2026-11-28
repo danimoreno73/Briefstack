@@ -472,6 +472,37 @@ describe('ImprovementManager', { timeout: 60_000 }, () => {
     expect(view.rounds[0]?.outcome).toBe('interrupted');
   });
 
+  it('workingCount counts the session, the round\'s checks after it and a real check running, and drops to 0 (health\'s busy; review of step 41, B, I1)', async () => {
+    let releaseVerify: () => void = () => undefined;
+    let releaseCheck: () => void = () => undefined;
+    const verifyGate = new Promise<void>((resolve) => (releaseVerify = resolve));
+    const checkGate = new Promise<void>((resolve) => (releaseCheck = resolve));
+    let verifying = false;
+    let checking = false;
+    const verifier = { verify: async () => { verifying = true; await verifyGate; return { ok: true, steps: [] }; } };
+    const realChecks = { calls: [] as unknown[], run: async () => { checking = true; await checkGate; return { ok: true, output: 'PASS' }; } };
+    const { manager: m } = await open(
+      { rounds: [{ edits: [{ file: INTERVIEWER, find: 'Rules:', replace: 'Rules (keep them):' }], submission: submission([INTERVIEWER]) }] },
+      { verifier: verifier as never, realChecks: realChecks as never },
+    );
+    expect(m.workingCount()).toBe(0);
+    const { id } = await m.prepare('Interviewer.');
+    for (let i = 0; i < 1500 && !verifying; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+    // The session ended (no active session), its checks run: still at work.
+    expect(m.activeId()).toBeUndefined();
+    expect(m.workingCount()).toBe(1);
+    releaseVerify();
+    expect((await settled(id)).status).toBe('ready');
+    for (let i = 0; i < 100 && m.workingCount() > 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(m.workingCount()).toBe(0);
+    await m.startCheck(id);
+    for (let i = 0; i < 1500 && !checking; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(m.workingCount()).toBe(1);
+    releaseCheck();
+    for (let i = 0; i < 1500 && (await m.get(id)).realCheck?.state === 'running'; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(m.workingCount()).toBe(0);
+  });
+
   it('fails when the tests fail, and offers and runs the matching real check', async () => {
     const failing = new FakeVerifier([{ ok: false, steps: [{ name: 'test', ok: false, ms: 5, tail: '1 failed' }] }]);
     const first = await open({ rounds: [{ edits: [researcherEdit], submission: submission([RESEARCHER]) }] }, { verifier: failing });
