@@ -5,9 +5,20 @@
 What phase 12 adds ([brief](docs/BRIEF-phase-12.md),
 [plan](docs/PLAN-phase-12.md); decisions in
 [`docs/decisions.md`](docs/decisions.md), "Phase 12" and "Decisiones sin
-Dani (fase 12)"). Not yet checked for real: the two real checks
-(`scripts/real/check-server-access.ts`, `scripts/real/check-build-reserve.ts`)
-are prepared, to be run by the user inside the container.
+Dani (fase 12)"). Checked for real so far: the server access check
+(`scripts/real/check-server-access.ts`, no model) passed inside the
+container and through the tailnet name on 2026-11-28; the reserve build
+check (`scripts/real/check-build-reserve.ts`) is still to be run.
+
+**Server changes needed** (for a server already running a build of phase
+12 from `fb43616`; a new server follows [docs/server.md](docs/server.md)):
+no new start option, environment variable or required host, and the same
+Claude Code version as before (the pinned SDK's). Only if you add a
+reserve provider: put its host in the container's outbound allowlist
+(`openrouter.ai`, `api.deepseek.com` or `api.moonshot.ai`; server.md §2) and
+its entry in `config.json` (server.md §7; a model name may now end in
+`[1m]`). `GET /api/health` now carries `busy`: a script that updates the
+server can wait for `0` (server.md §3).
 
 - **Server mode.** `briefstack web --server --listen <address>
   --allowed-hosts <name:port,...> --access-secret-file <path>` runs it on a
@@ -51,6 +62,15 @@ are prepared, to be run by the user inside the container.
   against the build's cap of rounds. `buildSlotsCap` (1 to 4,
   default 4): the most cards a build runs at once on this machine, read at
   each pass; the start page offers no more.
+- **`GET /api/health` says how much work is under way**: `busy`, one for
+  each creation not finished, task round or checks running, build planning
+  or running, improvement at work (its session, its checks, a real check),
+  and the chat while it answers; `0` when a restart cuts nothing but the
+  short git steps of an apply or a revert. Open without a session in server mode, so a
+  server that updates itself can wait for `0`
+  ([docs/server.md](docs/server.md), §3).
+- A build already cancelled is no longer shown as still cancelling for the
+  moment its cancel's mark is cleared.
 - `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` now reaches briefstack's
   sessions when set. With the app folder read-only, `usage set` and
   improvements fail with a clear error (`usage.repoReadOnly`,

@@ -1266,3 +1266,66 @@ plan is [PLAN-phase-11.md](history/PLAN-phase-11.md); the decisions are in
   Windows runner passed 30 s on git-heavy tests (decisions.md, "Phase 11:
   M4 and M5", the CI of `385b947`); the cost is that a test that really
   hangs fails later.
+
+## 12. Open items from phase 12
+
+What phase 12 (briefstack in a container on a home server, through
+Tailscale, with reserve providers) leaves open. The plan is
+[PLAN-phase-12.md](PLAN-phase-12.md); the decisions are in
+[decisions.md](decisions.md), "Phase 12" and "Decisiones sin Dani (fase
+12)".
+
+- **Not shown for real yet.** The access check (no model) passed inside
+  the container and through the tailnet name from another machine on
+  2026-11-28: refusals, the cookie, the devices, a stream ended by
+  revoking its own device. Still to see: a build whose cards go on with a
+  reserve provider (the second real check, waiting for a provider's key);
+  whether Claude Code sends a `[1m]` model name to a provider as written
+  or strips the suffix; a provider handling every tool call of a round;
+  that `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` keeps `ANTHROPIC_AUTH_TOKEN` out
+  of an approved command (the second check looks); the plan usage read
+  with a `setup-token` token; auto-resume after a real restart of the
+  container; the pages on a real phone; the sign-in lockout (the access
+  check's `--lockout` was not run).
+- **Two `briefstack web` on the same home** recover each other's builds
+  (phase 9's `recover()`), and now auto-resume them too. One server per
+  home is assumed, not enforced. Step 40.
+- **A card whose task an interrupted resume already discarded** is not
+  queued again by a later Resume. Step 40.
+- **`ANTHROPIC_DEFAULT_FABLE_MODEL`** is set to the provider's model in a
+  provider's round, like the opus and sonnet aliases; Claude Code also
+  reads it as the model it treats as a Fable model for automatic fallback
+  on third-party providers (model-config). Whether that changes anything
+  for a provider's model is unknown. Step 41.
+- **DeepSeek's Claude Code guide was not read directly** in step 41 (its
+  host refused the connection); server.md's `deepseek-flash[1m]` and
+  `deepseek-flash` come from web search and secondary guides that agree.
+  Kimi's example (`kimi-k3`) was not checked again. Check both before the
+  second real check.
+- **A provider's key is never checked before a build uses it**: none of
+  the three documents a no-cost call under its Anthropic-compatible
+  address, so the status check says "not checked"; a wrong key shows only
+  when a card's round fails.
+- **The second-conflict test of the scheduler** (`builds-scheduler.test.ts`,
+  "a second conflict leaves the card waiting") failed twice in full local
+  runs in step 41 under load (the first card, slowed down, was redone too
+  and no card was left waiting), and passed 20 of 20 alone. Its margins are
+  timings (phase 11, step 39); a deterministic order of the joins would
+  end it.
+- **e2e on a loaded machine** (step 41, a game running on the same PC):
+  with Playwright's default workers, `builds.spec.ts` "the whole change
+  shows… apply… revert" and `tasks.spec.ts` "a shell dialog, the proposal…
+  then reverted" passed their 30 s timeout on the tree before and after
+  that step's change alike, and passed alone and with `--workers=2`; the
+  chat drawer's focus test failed once and passed 20 of 20 alone. Git steps
+  slow down first.
+- **`busy` counts long waits**: a running build until it pauses or ends
+  (hours), and a creation or a task round left waiting for the user's
+  answer with no limit; a self-updating server that waits for `0` may wait
+  long. A build between cards could be cut more cheaply than one with cards
+  at work (it resumes by itself); `busy` does not tell them apart, nor work
+  from a wait for the user. The short git steps of an apply or a revert are
+  not counted. Step 41.
+- **"Decisiones sin Dani"** headings in decisions.md (phases 10 to 12) are
+  Spanish, and name the user, in an English document. Kept as they are
+  because other documents link to them. Review of M6.
