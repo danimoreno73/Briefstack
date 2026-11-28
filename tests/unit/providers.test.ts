@@ -83,6 +83,8 @@ describe('a provider round\'s environment', () => {
       CLAUDE_CODE_DISABLE_CRON: '1',
       ANTHROPIC_BASE_URL: 'https://api.deepseek.com/anthropic',
       ANTHROPIC_AUTH_TOKEN: KEY,
+      // Explicitly empty, never the user's value (OpenRouter's Claude Code guide).
+      ANTHROPIC_API_KEY: '',
       ANTHROPIC_DEFAULT_OPUS_MODEL: 'big',
       ANTHROPIC_DEFAULT_SONNET_MODEL: 'big',
       ANTHROPIC_DEFAULT_FABLE_MODEL: 'big',

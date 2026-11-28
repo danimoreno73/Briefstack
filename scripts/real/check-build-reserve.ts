@@ -133,7 +133,8 @@ try {
       mode: options.permissionMode,
       baseUrl: env.ANTHROPIC_BASE_URL,
       scrub: env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB,
-      userCredentials: Object.keys(env).filter((variable) => variable === 'ANTHROPIC_API_KEY' || variable.startsWith('CLAUDE_CODE_OAUTH_') || variable.startsWith('CLAUDE_CODE_USE_') || (variable === 'ANTHROPIC_AUTH_TOKEN' && env[variable] !== key)),
+      // ANTHROPIC_API_KEY set but empty is the provider round's own (src/providers/env.ts); a value would be yours.
+      userCredentials: Object.keys(env).filter((variable) => (variable === 'ANTHROPIC_API_KEY' && env[variable] !== '') ||variable.startsWith('CLAUDE_CODE_OAUTH_') || variable.startsWith('CLAUDE_CODE_USE_') || (variable === 'ANTHROPIC_AUTH_TOKEN' && env[variable] !== key)),
     });
     return tapped(params);
   };

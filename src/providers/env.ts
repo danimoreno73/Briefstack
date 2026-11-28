@@ -36,8 +36,11 @@ export function providerEnvironment(clean: Readonly<Record<string, string | unde
   return {
     ...env,
     ANTHROPIC_BASE_URL: provider.baseUrl,
-    // "Sent as the Authorization: Bearer header" (authentication precedence): what both providers document.
+    // "Sent as the Authorization: Bearer header" (authentication precedence): what DeepSeek, Kimi and OpenRouter document.
     ANTHROPIC_AUTH_TOKEN: key,
+    // Empty on purpose, not only absent: OpenRouter's Claude Code guide asks for it "explicitly empty", so that Claude
+    // Code never falls back to authenticating against Anthropic (decisions.md, "Phase 12: OpenRouter").
+    ANTHROPIC_API_KEY: '',
     ANTHROPIC_DEFAULT_OPUS_MODEL: provider.model,
     ANTHROPIC_DEFAULT_SONNET_MODEL: provider.model,
     ANTHROPIC_DEFAULT_FABLE_MODEL: provider.model,

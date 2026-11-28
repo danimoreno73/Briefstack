@@ -1193,6 +1193,16 @@ describe('phase 12 real check (check-build-reserve): a build that goes on with a
     expect(script).toContain('process.exit(check.exitCode(ok))');
   });
 
+  it('serves any provider of the config, OpenRouter included: nothing in it names one, and the empty ANTHROPIC_API_KEY of a round is not taken for yours', async () => {
+    const script = await read();
+    // `--provider openrouter` is looked up by name in the user's reserveProviders, like any other.
+    expect(script).toContain("const name = option('--provider');");
+    expect(script).toContain('.find((entry) => entry.name === name)');
+    expect(script).not.toMatch(/deepseek|moonshot|kimi|openrouter/i);
+    expect(script).toContain("(variable === 'ANTHROPIC_API_KEY' && env[variable] !== '')");
+    expect(script).not.toContain("variable === 'ANTHROPIC_API_KEY' ||");
+  });
+
   it('its command is a valid item of a build\'s list, and its script writes yes or no, never the value', async () => {
     const script = await read();
     const { approvedListProblems } = await import('../../src/builds/commands.js');
