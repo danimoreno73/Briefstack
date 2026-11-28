@@ -1,6 +1,6 @@
 import { access, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { integrationHead } from '../../src/builds/git.js';
 import { BuildManager, type BuildStartInput } from '../../src/builds/manager.js';
 import { FakeBuildPlanner } from '../../src/builds/planner.js';
@@ -637,6 +637,36 @@ describe('the loop (M4)', () => {
       expect(await integrationHead(project, view.branch)).toBe(before);
       await expect(s.builds.cancel(id)).rejects.toMatchObject({ code: 'build.wrongState' });
     } finally {
+      await s.builds.shutdown();
+      await s.tasks.shutdown();
+    }
+  });
+
+  it('a build already recorded cancelled is not shown as still cancelling while its mark is being cleared', async () => {
+    // The window seen once on Linux CI (step 41): `finishCancel` saves `cancelled`, then clears the mark and only then
+    // drops its flag; a read in between showed `cancelled` and `cancelling` together. Held open here on purpose.
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const original = BuildStore.prototype.clearCancel;
+    let clearing = false;
+    const spy = vi.spyOn(BuildStore.prototype, 'clearCancel').mockImplementation(async function (this: BuildStore, id: string) {
+      clearing = true;
+      await gate;
+      return original.call(this, id);
+    });
+    const s = setup({ script: slow });
+    try {
+      const id = await planned(s);
+      await s.builds.start(id, start(PLAN));
+      await until(() => s.tasks.activeIds().length === 1);
+      expect((await s.builds.cancel(id)).cancelling).toBe(true);
+      await until(() => clearing);
+      const view = await s.builds.get(id);
+      expect(view.state).toBe('cancelled');
+      expect(view.cancelling).toBeUndefined();
+    } finally {
+      release();
+      spy.mockRestore();
       await s.builds.shutdown();
       await s.tasks.shutdown();
     }

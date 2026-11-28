@@ -241,7 +241,8 @@ export class BuildManager {
     const view: BuildView = structuredClone(record);
     const l = this.live.get(record.id);
     if (l?.pausing === true && record.state === 'running') view.pausing = true;
-    if (l?.cancelling === true) view.cancelling = true;
+    // Once `cancelled` is recorded the cancel is done, though `finishCancel` still clears its mark (step 41).
+    if (l?.cancelling === true && record.state !== 'cancelled') view.cancelling = true;
     if (l !== undefined && l.waitingSlots.size > 0 && record.state === 'running') view.waitingSlot = true;
     return view;
   }
