@@ -66,6 +66,7 @@ and briefstack's own code:
 | `registry.npmjs.org` | the projects' approved `npm ci` / `npm install` | when a build's commands install |
 | `api.github.com`, `raw.githubusercontent.com` | the third-party skills library | only to add a skill from GitHub |
 | `github.com`, `codeload.github.com` | git dependencies of a project | only if a project's own commands fetch them |
+| `openrouter.ai` | the OpenRouter reserve provider | only if configured |
 | `api.deepseek.com` | the DeepSeek reserve provider | only if configured |
 | `api.moonshot.ai` | the Kimi reserve provider | only if configured |
 
@@ -227,15 +228,25 @@ root):
 ## 7. Reserve providers
 
 A build can go on with an Anthropic-compatible provider when the Claude plan's
-usage is over the build's threshold. Configure them in `config.json`:
+usage is over the build's threshold. Configure them in `config.json`. The
+model names below are **examples**: take the current ones from each
+provider's guide.
 
 ```json
 {
   "reserveProviders": [
     {
+      "name": "openrouter",
+      "baseUrl": "https://openrouter.ai/api",
+      "model": "anthropic/claude-sonnet-5[1m]",
+      "smallModel": "anthropic/claude-haiku-5.5",
+      "keyFile": "/home/briefstack/secrets/openrouter.key",
+      "note": "Billed per use; an intermediary: OpenRouter and the model's provider see the cards."
+    },
+    {
       "name": "deepseek",
       "baseUrl": "https://api.deepseek.com/anthropic",
-      "model": "deepseek-v4-pro",
+      "model": "deepseek-flash[1m]",
       "smallModel": "deepseek-flash",
       "keyFile": "/home/briefstack/secrets/deepseek.key",
       "note": "Billed per use; data handled under DeepSeek's terms."
@@ -252,13 +263,27 @@ usage is over the build's threshold. Configure them in `config.json`:
 
 - `name`: lowercase letters, digits and `-`, unique. `baseUrl`: `https://`
   only. `model`: the model a round uses (and the opus, sonnet and fable
-  aliases); `smallModel`: the haiku alias and subagents (default `model`).
+  aliases); `smallModel`: the haiku alias and subagents (default `model`). A
+  model name may end in `[1m]`, Claude Code's marker for a 1M-token context
+  window, as the providers' guides write them.
   `keyFile`: an absolute path to a file holding the key on one line. No other
   field: a `key` field makes the config invalid, on purpose.
 - The model names and base URLs come from each provider's Claude Code guide
-  ([DeepSeek](https://api-docs.deepseek.com/quick_start/agent_integrations/claude_code/),
+  ([OpenRouter](https://openrouter.ai/docs/guides/guides/claude-code-integration),
+  [DeepSeek](https://api-docs.deepseek.com/quick_start/agent_integrations/claude_code/),
   [Kimi](https://platform.kimi.ai/docs/guide/claude-code-kimi.md)); check them
-  there, they change.
+  there, they change. A provider's round gets the base URL, the key as
+  `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_API_KEY` set to empty (OpenRouter's
+  guide asks for it explicitly empty, so Claude Code never falls back to
+  Anthropic), whatever the provider.
+- **OpenRouter is an intermediary.** Your cards' code, prompts and command
+  output go to OpenRouter and from there to the model's provider: two
+  parties see them, not one. OpenRouter's own guide warns that "Claude Code
+  is optimized for Anthropic models and may not work correctly with other
+  providers" and that it "is only guaranteed to work with the Anthropic
+  first-party provider"; a non-Anthropic model behind it may fail where
+  Claude would not. OpenRouter's privacy settings can restrict which
+  providers it routes to.
 - briefstack never holds a key: it reads the key file when a round on that
   provider starts and puts the key only in that round's environment, with
   every Anthropic credential taken out. The page and the API show the
@@ -266,7 +291,8 @@ usage is over the build's threshold. Configure them in `config.json`:
 - Settings lists the providers with a **Check** button: whether the key file
   exists and is not empty (by its size; it is not read) and whether the
   address answers a request sent without any key. The key itself is "not
-  checked": neither provider documents a call without cost.
+  checked": none of these providers documents a call without cost under
+  its Anthropic-compatible address.
 - On a build's start page, "At the usage threshold" chooses **pause** (the
   default) or **go on with a provider**. While the plan is over a threshold,
   the cards that start run on the provider; below it, on Claude again. A card
@@ -302,10 +328,13 @@ container**, after the server is up:
 
 - `npx tsx scripts/real/check-server-access.ts --yes ...` signs in, checks the
   cookie, the refusals and the devices, opens a stream and ends it by
-  revoking its own device, and signs out. It uses no model. Run it with
-  `--url https://<your-server>.<your-tailnet>.ts.net:<port>` where that name
-  reaches the server, so the requests go through `tailscale serve` as a
-  phone's do.
+  revoking its own device, and signs out. It uses no model. It always needs
+  `--host <your-server>.<your-tailnet>.ts.net:<port>` (the name the server
+  accepts) and `--secret-file`. From another machine of your tailnet, give
+  `--url https://<your-server>.<your-tailnet>.ts.net:<port>` **as well as**
+  `--host`, so the requests go through `tailscale serve` as a phone's do;
+  without `--url` it calls the container's own `127.0.0.1:4870`, which
+  only works inside the container.
 - `npx tsx scripts/real/check-build-reserve.ts --yes ...` runs a short build in
   a temp home whose cards go on with a reserve provider at a forced threshold.
   It spends a little of that provider's credit and no Claude session.

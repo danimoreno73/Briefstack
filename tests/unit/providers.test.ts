@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -6,6 +6,7 @@ import { parseConfig } from '../../src/config/index.js';
 import { checkProvider } from '../../src/providers/check.js';
 import { parseReserveProviders, providerBaseUrl, type ReserveProvider } from '../../src/providers/config.js';
 import { isAnthropicCredential, keyFileState, providerEnvironment, readProviderKey } from '../../src/providers/env.js';
+import { PACKAGE_ROOT } from '../../src/packageRoot.js';
 import { startWebServer, TOKEN_HEADER, type WebServer } from '../../src/server/index.js';
 import { tempDir, writeTree } from '../helpers.js';
 
@@ -34,6 +35,17 @@ describe('reserve providers in config.json', () => {
       expect(parseReserveProviders([entry({ model })]), model).toBeUndefined();
       expect(parseReserveProviders([entry({ smallModel: model })]), model).toBeUndefined();
     }
+  });
+
+  it('the example in docs/server.md is a valid config, OpenRouter first, and each provider\'s host is in its list of outbound hosts', async () => {
+    const guide = await readFile(path.join(PACKAGE_ROOT, 'docs', 'server.md'), 'utf8');
+    const block = /```json\r?\n(\{\r?\n {2}"reserveProviders"[\s\S]*?)\r?\n```/.exec(guide)?.[1];
+    expect(block).toBeDefined();
+    const config = parseConfig(block ?? '', 'server.md');
+    const providers = config.reserveProviders ?? [];
+    expect(providers.map((provider) => provider.name)).toEqual(['openrouter', 'deepseek', 'kimi']);
+    expect(providers[0]).toMatchObject({ baseUrl: 'https://openrouter.ai/api' });
+    for (const provider of providers) expect(guide, provider.name).toContain(`| \`${new URL(provider.baseUrl).hostname}\` |`);
   });
 
   it('refuses what could send a key elsewhere or hold one', () => {

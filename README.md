@@ -111,10 +111,11 @@ the next interview asks less.
   devices and signs them out. The pages work on a phone. Builds a restart
   interrupted can resume by themselves (a setting), and a setting caps the
   cards a build runs at once on that machine. A build can also go on with
-  an Anthropic-compatible **reserve provider** (DeepSeek, Kimi) when the
-  plan's usage passes its threshold, each card showing the provider it ran
-  on. **A provider is paid per use and sees the code of the cards it
-  runs.** See [docs/server.md](docs/server.md).
+  an Anthropic-compatible **reserve provider** (OpenRouter, DeepSeek,
+  Kimi) when the plan's usage passes its threshold, each card showing the
+  provider it ran on. **A provider is paid per use and sees the code of the
+  cards it runs** (through OpenRouter, so does the model's provider). See
+  [docs/server.md](docs/server.md).
 
 ## Requirements
 

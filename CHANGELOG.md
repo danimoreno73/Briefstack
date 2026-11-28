@@ -37,7 +37,11 @@ are prepared, to be run by the user inside the container.
   provider's round gets the key only in its own environment, with Anthropic
   credentials taken out and `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`, runs in
   permission mode `default` under the same guard and list of commands, and
-  each card shows its provider next to its tokens.
+  each card shows its provider next to its tokens. The round also sets
+  `ANTHROPIC_API_KEY` to empty, as OpenRouter's Claude Code guide asks, and
+  model names may end in Claude Code's `[1m]` marker; server.md's examples
+  are OpenRouter (an intermediary: it and the model's provider both see the
+  cards), DeepSeek and Kimi.
 - **Builds on a machine that stays on.** `buildsAutoResume` (Settings, off
   by default): a build a restart interrupted resumes by itself at the next
   start once the server listens (a pause for usage keeps its timer; a pause

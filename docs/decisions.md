@@ -8840,3 +8840,77 @@ The brief's defaults 4 to 11 are kept, with these readings:
   own, and server.md and its compose example set
   `NO_PROXY=127.0.0.1,localhost`. `requireConfirmation` takes what the
   script spends, so these two no longer say they start a Claude session.
+
+## Phase 12: OpenRouter, DeepSeek's `[1m]` and the brief's copy (step 41, 2026-11-28)
+
+The advisor's review of step 40 found that OpenRouter, the user's first
+choice of reserve provider, was nowhere in the phase; step 41 adds it.
+
+- **The brief's copy.** Step 41 asked to replace `docs/BRIEF-phase-12.md`
+  with the approved brief, on the reading that the repo's copy was an older
+  one that named OpenRouter. Compared byte for byte (2026-11-28), the two
+  are the same file, and neither names OpenRouter: the brief says "DeepSeek
+  and Kimi first". The copy is left as it is; OpenRouter comes from the
+  user's preference passed on by the advisor in step 41, after the brief,
+  and it needs no change to the brief's decisions (decision 8 already
+  covers "providers with an Anthropic-compatible endpoint").
+- **What OpenRouter documents** ([Claude Code
+  integration](https://openrouter.ai/docs/guides/guides/claude-code-integration),
+  read 2026-11-28 through the fetch tool, quotes as it returned them):
+  `ANTHROPIC_BASE_URL` is `https://openrouter.ai/api` ("**not**
+  `https://openrouter.ai/api/v1`"); the key goes in
+  `ANTHROPIC_AUTH_TOKEN`; `ANTHROPIC_API_KEY` "Must be explicitly empty",
+  because it "is instead sent as `x-api-key`, is treated as a
+  direct-Anthropic credential" and an empty string "keeps Claude Code from
+  falling back to authenticating against Anthropic directly". The host is
+  `openrouter.ai`. Its model examples are Anthropic models with the `[1m]`
+  suffix (pinned: `anthropic/claude-sonnet-5[1m]`,
+  `anthropic/claude-opus-5.5[1m]`). It warns: "Claude Code with OpenRouter
+  is only guaranteed to work with the Anthropic first-party provider" and
+  "Claude Code is optimized for Anthropic models and may not work correctly
+  with other providers". It documents no no-cost call to check a key from
+  Claude Code (only `/status` inside Claude Code and its activity page). On
+  data: "OpenRouter does not log your source code prompts unless you
+  explicitly opt-in to prompt logging"; the requests still pass through
+  it, and it routes them to a model provider.
+- **What phase 12's mechanism already did and what changed.** A provider's
+  round already took every `ANTHROPIC_*` of the user's out and set the base
+  URL, `ANTHROPIC_AUTH_TOKEN` and the models (H0, 3), so
+  `ANTHROPIC_API_KEY` was absent. Absent is not what OpenRouter asks:
+  the round now sets it to the empty string, for every provider (DeepSeek
+  and Kimi ask for the same `ANTHROPIC_AUTH_TOKEN`, and an empty key changes
+  nothing for them). The SDK passes the environment as given; the task
+  runner's test checks the empty value reaches the session's options. The
+  reserve real check counts an empty `ANTHROPIC_API_KEY` as the round's
+  own, a value as the user's (a FAIL). Nothing else is OpenRouter's own:
+  `check-build-reserve.ts --provider openrouter` reads it from
+  `config.json` like any provider, and a test keeps every provider's name
+  out of the script.
+- **`[1m]`.** Claude Code's [model
+  configuration](https://code.claude.com/docs/en/model-config) (read
+  2026-11-28 through the fetch tool; the page was cut and part of this
+  comes from its summary): "append the `[1m]` suffix to a model alias or a
+  full model name" to select a 1M-token context window, also for a
+  gateway's own IDs; whether Claude Code strips it before the request is
+  not stated there. The model names of a `reserveProviders` entry now may
+  end in exactly `[1m]` (not `[1M]`, nor twice); names without it stay
+  valid, so the server's `"model": "deepseek-flash"`, `"smallModel":
+  "deepseek-flash"` still reads. The value goes as written into the
+  round's `model` option and the alias variables.
+- **DeepSeek's current guide.** Its page
+  (`api-docs.deepseek.com/quick_start/agent_integrations/claude_code/`)
+  refused the connection from this machine and from the fetch tool
+  (2026-11-28, twice each), so it was **not read directly**. Web search
+  (2026-11-28) found that page as the official guide and, with several
+  secondary guides that agree, gives `deepseek-flash[1m]` as the main
+  model and plain `deepseek-flash` for haiku and subagents, base URL
+  `https://api.deepseek.com/anthropic`, the key in `ANTHROPIC_AUTH_TOKEN`.
+  server.md's example now uses those names and says to check them on the
+  guide.
+- **`check-server-access.ts` from another machine** needs `--host` (the
+  name the server accepts) as well as `--url`: server.md says so.
+- **Not changed:** a provider's round sets `ANTHROPIC_DEFAULT_FABLE_MODEL`
+  to the provider's model, as before; Claude Code also reads that variable
+  as "the model ID Claude Code recognizes as a Fable model for automatic
+  model fallback on third-party providers" (model-config). Whether that
+  matters for a provider's model is not known; left open for the backlog.
