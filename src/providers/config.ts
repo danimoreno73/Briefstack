@@ -27,7 +27,9 @@ export interface ReserveProvider {
 
 export const MAX_RESERVE_PROVIDERS = 8;
 const NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
-const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}$/;
+// A model name may end in `[1m]`, Claude Code's marker for a 1M-token context window (code.claude.com/docs/en/
+// model-config), which DeepSeek's and OpenRouter's Claude Code guides use (decisions.md, "Phase 12: OpenRouter").
+const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}(?:\[1m\])?$/;
 const MAX_NOTE = 200;
 const KNOWN_FIELDS = new Set(['name', 'baseUrl', 'model', 'smallModel', 'keyFile', 'note']);
 

@@ -24,6 +24,18 @@ describe('reserve providers in config.json', () => {
     ]);
   });
 
+  it('takes a model name ending in Claude Code\'s [1m] marker, as DeepSeek\'s and OpenRouter\'s guides write them, and only that suffix', () => {
+    expect(parseReserveProviders([entry({ model: 'deepseek-flash[1m]', smallModel: 'deepseek-flash' })])?.[0]).toMatchObject({ model: 'deepseek-flash[1m]', smallModel: 'deepseek-flash' });
+    expect(parseReserveProviders([entry({ name: 'openrouter', baseUrl: 'https://openrouter.ai/api', model: 'anthropic/claude-sonnet-5[1m]', smallModel: 'anthropic/claude-haiku-5.5' })])?.[0]).toMatchObject({ model: 'anthropic/claude-sonnet-5[1m]' });
+    expect(parseReserveProviders([entry({ smallModel: 'deepseek-flash[1m]' })])?.[0]?.smallModel).toBe('deepseek-flash[1m]');
+    // What the server already holds stays valid.
+    expect(parseReserveProviders([entry({ model: 'deepseek-flash', smallModel: 'deepseek-flash' })])).toHaveLength(1);
+    for (const model of ['deepseek-flash[2m]', 'deepseek-flash[1m][1m]', '[1m]', '[1m]deepseek', 'deepseek[1m]-flash', 'deepseek-flash[1M]', 'deepseek-flash[]', 'deepseek-flash [1m]']) {
+      expect(parseReserveProviders([entry({ model })]), model).toBeUndefined();
+      expect(parseReserveProviders([entry({ smallModel: model })]), model).toBeUndefined();
+    }
+  });
+
   it('refuses what could send a key elsewhere or hold one', () => {
     const bad: Record<string, unknown>[] = [
       entry({ baseUrl: 'http://api.deepseek.com/anthropic' }),
