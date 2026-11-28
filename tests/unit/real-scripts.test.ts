@@ -32,6 +32,126 @@ import { tempDir } from '../helpers.js';
 // These scripts start real Claude Code sessions and are never run by the tests;
 // what can be checked without one is checked here.
 
+/**
+ * The code a script hands to whatever prints (`console.*`, `process.stdout/stderr.write`): each call's
+ * arguments, with the text of its string literals left out and the expressions of its template literals kept,
+ * matched to their closing parenthesis (a `)` inside a string or a nested call does not end it). Comments (`//`
+ * and block) are skipped. A regex up to the first `)` missed `console.log(name(), key)` (review of M6, a minor).
+ * Limits (review of step 41, B): a regex literal holding a quote or a backtick inside a printing call would be
+ * read as a string; none of the scripts checked has one. `printing` matches a name, not a property of the same
+ * name (`provider.key` is not `key`).
+ */
+function printedCode(script: string): string[] {
+  const out: string[] = [];
+  // Also the scripts' own `report(name, passed, detail)`, `verdict(name, passed, detail)` and
+  // `notControlled(name, detail)`, which print their detail: only that argument counts (the condition may use a key).
+  const opener = /(?<![\w$.])(console\.(?:log|error|warn|info)|process\.std(?:out|err)\.write|report|verdict|notControlled)\(/g;
+  for (let match = opener.exec(script); match !== null; match = opener.exec(script)) {
+    let depth = 1;
+    let code = '';
+    let at = match.index + match[0].length;
+    // Template literals being read, by the brace depth their `${` was opened at.
+    const templates: number[] = [];
+    let braces = 0;
+    while (at < script.length && depth > 0) {
+      const char = script[at] ?? '';
+      const inTemplateText = templates.length > 0 && templates[templates.length - 1] === braces;
+      if (inTemplateText) {
+        if (char === '\\') at += 2;
+        else if (char === '`') {
+          templates.pop();
+          at += 1;
+        } else if (char === '$' && script[at + 1] === '{') {
+          braces += 1;
+          at += 2;
+        } else at += 1;
+        continue;
+      }
+      if (char === "'" || char === '"') {
+        at += 1;
+        while (at < script.length && script[at] !== char) at += script[at] === '\\' ? 2 : 1;
+        at += 1;
+        code += '""';
+        continue;
+      }
+      if (char === '`') {
+        templates.push(braces);
+        at += 1;
+        code += ' ';
+        continue;
+      }
+      if (char === '/' && script[at + 1] === '/') {
+        while (at < script.length && script[at] !== '\n') at += 1;
+        continue;
+      }
+      if (char === '/' && script[at + 1] === '*') {
+        const end = script.indexOf('*/', at + 2);
+        at = end === -1 ? script.length : end + 2;
+        continue;
+      }
+      if (char === '{') braces += 1;
+      if (char === '}') {
+        braces -= 1;
+        if (templates.length > 0 && templates[templates.length - 1] === braces) {
+          at += 1;
+          code += ' ';
+          continue;
+        }
+      }
+      if (char === '(') depth += 1;
+      if (char === ')') depth -= 1;
+      if (depth > 0) code += char;
+      at += 1;
+    }
+    const skip = { report: 2, verdict: 2, notControlled: 1 }[match[1] ?? ''] ?? 0;
+    out.push(topLevelArguments(code).slice(skip).join(','));
+  }
+  return out;
+}
+
+/** A call's arguments split at its own commas, not those of nested calls, arrays or objects. */
+function topLevelArguments(code: string): string[] {
+  const args: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let at = 0; at < code.length; at += 1) {
+    const char = code[at];
+    if (char === '(' || char === '[' || char === '{') depth += 1;
+    else if (char === ')' || char === ']' || char === '}') depth -= 1;
+    else if (char === ',' && depth === 0) {
+      args.push(code.slice(start, at));
+      start = at + 1;
+    }
+  }
+  args.push(code.slice(start));
+  return args;
+}
+
+/** The printing calls whose code names one of `identifiers` (as a whole word, outside string text). */
+const printing = (script: string, identifiers: string[]): string[] => printedCode(script).filter((code) => identifiers.some((name) => new RegExp(`(?<![\\w$.])${name}(?![\\w$])`).test(code)));
+
+describe('printedCode: what a script hands to its printing calls', () => {
+  it('follows nested calls, strings and template literals to the call\'s own closing parenthesis', () => {
+    const script = [
+      "console.log(name(), key);",
+      "console.log('a ) in text', `${a(b)} and ${ key }`);",
+      "console.log(`the key file ${provider.keyFile}: read, its content never printed`);",
+      "console.error('key');",
+      "process.stdout.write(secret + '\\n');",
+      "report('5. the key is in no line', !log.includes(key), '');",
+      "console.log(provider.key); // key",
+      "verdict('3. found', seen.has(key), [a, b].join(', ') + key);",
+      "notControlled('4. x', `${key.length} chars`);",
+      "console.log(/* the key's file */ path, `don't`);",
+    ].join('\n');
+    // A key in a report's or verdict's condition is not printed; in its detail it is.
+    expect(printing(script, ['key'])).toEqual(['name(), key', '"",  a(b)  key  ', ' [a, b].join("") + key', '  key.length ']);
+    expect(printing(script, ['secret'])).toEqual(["secret + \"\""]);
+    // What the old check looked at: a regex up to the first `)`, which this first line got past.
+    expect(/console\.log\([^)]*\bkey\b[^)]*\)/.test(script.split('\n')[0] ?? '')).toBe(false);
+  });
+});
+
 describe('real scripts name no folder of the machine they were written on', () => {
   async function filesIn(dir: string): Promise<string[]> {
     const entries = await readdir(dir, { withFileTypes: true });
@@ -1146,7 +1266,9 @@ describe('phase 12 real check (check-server-access): server mode over HTTP, no m
     // The lockout only on request.
     expect(script).toContain("if (process.argv.includes('--lockout'))");
     // Neither the secret nor the token is printed.
-    expect(script).not.toMatch(/console\.log\([^)]*\b(secret|sessionToken)\b/);
+    // What holds the secret or a session token: `secret`, the cookie and its parts, `first` and `second` (the tokens
+    // of its two sign-ins), `issued` (every token it was given: only their count may be printed). Review of step 41, B.
+    expect(printing(script, ['secret', 'cookie', 'parts', 'first', 'second', 'issued(?!\\.length)'])).toEqual([]);
     expect(script).toContain('process.exit(check.exitCode(ok))');
   });
 
@@ -1184,7 +1306,7 @@ describe('phase 12 real check (check-build-reserve): a build that goes on with a
     // Every wait has a deadline.
     expect(script.match(/await waitBuild\(web, id, .+?, \d+ \* 60_000/g)?.length).toBe(2);
     // The key is looked for, never printed.
-    expect(script).not.toMatch(/console\.log\([^)]*\bkey\b[^)]*\)/);
+    expect(printing(script, ['key'])).toEqual([]);
     expect(script).toContain('5. the key is in no line the server printed');
     // Its calls to the server, through startWeb, go straight to 127.0.0.1, never through the proxy (review of M6, I1).
     const common = await readFile(path.join(PACKAGE_ROOT, 'scripts', 'real', 'tasks-common.ts'), 'utf8');
@@ -1401,7 +1523,8 @@ describe('phase 6 real checks: prepared, guarded, and kept off real data', () =>
     expect(script).toContain("throw new CheckStop(2, 'ANTHROPIC_API_KEY is not set");
     expect(script).toContain('sessionEnv(box)');
     expect(script).toContain("tools: [], model: 'haiku', maxTurns: 1");
-    expect(script).not.toMatch(/console\.log\([^)]*ANTHROPIC_API_KEY/);
+    // Outside string text: a message may name the variable, the code may not print its value.
+    expect(printedCode(script).filter((code) => code.includes('ANTHROPIC_API_KEY'))).toEqual([]);
     expect(script).not.toMatch(/report\([^)]*process\.env\.ANTHROPIC_API_KEY\s*[,)]/);
     expect(script).not.toContain('bypassPermissions');
   });
