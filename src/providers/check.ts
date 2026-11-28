@@ -5,8 +5,8 @@ import { keyFileState } from './env.js';
  * A reserve provider's status check (phase 12; PLAN-phase-12 §1, 9;
  * decisions.md, "Phase 12: H0", 3). It reads no key: whether the key file
  * is there and not empty (by its size), and whether the base URL's host
- * answers a request sent without any credential. Neither provider documents
- * a no-cost call under its Anthropic base URL, so the key's validity is
+ * answers a request sent without any credential. None of DeepSeek,
+ * Kimi and OpenRouter documents a no-cost call under its Anthropic base URL, so the key's validity is
  * "not checked". It runs only when the user clicks.
  */
 

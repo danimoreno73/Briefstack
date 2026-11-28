@@ -16,7 +16,8 @@
 //      (each card's `provider`, each round's `provider`, the session's model
 //      as Claude Code reports it, permission mode `default`), and are applied;
 //   3. the round's environment: the provider's base URL, no Anthropic
-//      credential of yours, the subprocess scrub on; a card runs an approved
+//      credential of yours, ANTHROPIC_API_KEY set and empty, the subprocess
+//      scrub on; a card runs an approved
 //      command that writes whether ANTHROPIC_AUTH_TOKEN is set in its own
 //      environment (yes or no, never the value);
 //   4. tokens were counted for each card (the SDK's count);
@@ -124,7 +125,7 @@ try {
   // Handed to the task runner, so its sessions are closed with the server, as `startWeb`'s own tapped query.
   const tapped = tappedQuery(tap);
   // What each round's options held, without values: the round's model, mode and the names of its environment.
-  const shapes: { model: string | undefined; mode: string | undefined; baseUrl: string | undefined; scrub: string | undefined; userCredentials: string[] }[] = [];
+  const shapes: { model: string | undefined; mode: string | undefined; baseUrl: string | undefined; scrub: string | undefined; emptyApiKey: boolean; userCredentials: string[] }[] = [];
   const query: QueryFn = (params) => {
     const options = params.options as Options;
     const env = options.env ?? {};
@@ -133,8 +134,10 @@ try {
       mode: options.permissionMode,
       baseUrl: env.ANTHROPIC_BASE_URL,
       scrub: env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB,
-      // ANTHROPIC_API_KEY set but empty is the provider round's own (src/providers/env.ts); a value would be yours.
-      userCredentials: Object.keys(env).filter((variable) => (variable === 'ANTHROPIC_API_KEY' && env[variable] !== '') ||variable.startsWith('CLAUDE_CODE_OAUTH_') || variable.startsWith('CLAUDE_CODE_USE_') || (variable === 'ANTHROPIC_AUTH_TOKEN' && env[variable] !== key)),
+      // Set and empty, so that Claude Code never falls back to Anthropic (src/providers/env.ts).
+      emptyApiKey: Object.hasOwn(env, 'ANTHROPIC_API_KEY') && env.ANTHROPIC_API_KEY === '',
+      // ANTHROPIC_API_KEY set but empty is the provider round's own; a value would be yours.
+      userCredentials: Object.keys(env).filter((variable) => (variable === 'ANTHROPIC_API_KEY' && env[variable] !== '') || variable.startsWith('CLAUDE_CODE_OAUTH_') || variable.startsWith('CLAUDE_CODE_USE_') || (variable === 'ANTHROPIC_AUTH_TOKEN' && env[variable] !== key)),
     });
     return tapped(params);
   };
@@ -176,6 +179,7 @@ try {
 
   // 3. The round's environment.
   verdict('3. no Anthropic credential of yours in a provider round, and the subprocess scrub on', shapes.every((shape) => shape.userCredentials.length === 0 && shape.scrub === '1'), JSON.stringify(shapes.map((shape) => [shape.userCredentials, shape.scrub])));
+  verdict('3. ANTHROPIC_API_KEY is set and empty in a provider round', shapes.length > 0 && shapes.every((shape) => shape.emptyApiKey), shapes.map((shape) => (shape.emptyApiKey ? 'empty' : 'not empty or absent')).join(', '));
   const envNote = await g(['show', `refs/heads/${done.branch}:notes/env.txt`]).catch(() => undefined);
   console.log(`   notes/env.txt on the build's branch: ${JSON.stringify(envNote ?? null)}`);
   if (envNote === undefined) notControlled('3. the token is not in an approved command\'s environment', 'the card did not run the command (the model), so nothing was written');

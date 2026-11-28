@@ -1201,6 +1201,9 @@ describe('phase 12 real check (check-build-reserve): a build that goes on with a
     expect(script).not.toMatch(/deepseek|moonshot|kimi|openrouter/i);
     expect(script).toContain("(variable === 'ANTHROPIC_API_KEY' && env[variable] !== '')");
     expect(script).not.toContain("variable === 'ANTHROPIC_API_KEY' ||");
+    // And it checks the round's own is there, set and empty (review of step 41, part A, I2).
+    expect(script).toContain("emptyApiKey: Object.hasOwn(env, 'ANTHROPIC_API_KEY') && env.ANTHROPIC_API_KEY === ''");
+    expect(script).toContain("verdict('3. ANTHROPIC_API_KEY is set and empty in a provider round', shapes.length > 0 && shapes.every((shape) => shape.emptyApiKey)");
   });
 
   it('its command is a valid item of a build\'s list, and its script writes yes or no, never the value', async () => {

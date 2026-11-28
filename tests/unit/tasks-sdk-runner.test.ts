@@ -186,7 +186,7 @@ describe('TaskSdkRunner: the session it starts', () => {
     expect(options?.env).toMatchObject({
       ANTHROPIC_BASE_URL: 'https://api.deepseek.invalid/anthropic',
       ANTHROPIC_AUTH_TOKEN: key,
-      // Set and empty, so it reaches Claude Code as an empty value (OpenRouter's guide), not dropped on the way.
+      // Set and empty in the options the SDK gets (OpenRouter's guide); the pinned SDK passes `env` on as given.
       ANTHROPIC_API_KEY: '',
       ANTHROPIC_DEFAULT_OPUS_MODEL: 'big-model',
       ANTHROPIC_DEFAULT_SONNET_MODEL: 'big-model',

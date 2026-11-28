@@ -8872,17 +8872,31 @@ choice of reserve provider, was nowhere in the phase; step 41 adds it.
   Claude Code (only `/status` inside Claude Code and its activity page). On
   data: "OpenRouter does not log your source code prompts unless you
   explicitly opt-in to prompt logging"; the requests still pass through
-  it, and it routes them to a model provider.
+  it, and it routes them to a model provider. "Provider" in its guarantee
+  is the host OpenRouter routes to (Anthropic itself or a backup for the
+  same model); to keep to Anthropic it says to use its "privacy / provider
+  settings" to allow only Anthropic, which "removes non-Anthropic backups
+  for all requests in that account or workspace scope" (review of step
+  41, part A, I1: server.md first read the guarantee as about
+  non-Anthropic models). The example entry has no `smallModel`: the guide
+  names no pinned haiku model without its `~` prefix, which a model name
+  here cannot start with, so the haiku alias takes `model`.
 - **What phase 12's mechanism already did and what changed.** A provider's
   round already took every `ANTHROPIC_*` of the user's out and set the base
   URL, `ANTHROPIC_AUTH_TOKEN` and the models (H0, 3), so
   `ANTHROPIC_API_KEY` was absent. Absent is not what OpenRouter asks:
-  the round now sets it to the empty string, for every provider (DeepSeek
-  and Kimi ask for the same `ANTHROPIC_AUTH_TOKEN`, and an empty key changes
-  nothing for them). The SDK passes the environment as given; the task
-  runner's test checks the empty value reaches the session's options. The
-  reserve real check counts an empty `ANTHROPIC_API_KEY` as the round's
-  own, a value as the user's (a FAIL). Nothing else is OpenRouter's own:
+  the round now sets it to the empty string, for every provider, the one
+  already configured on the server included: one environment for all, and
+  DeepSeek and Kimi ask for the same `ANTHROPIC_AUTH_TOKEN`. That an empty
+  `ANTHROPIC_API_KEY` changes nothing for DeepSeek or Kimi is **not
+  documented** (an inference; DeepSeek's guide could not be read): the
+  second real check shows it, and its check 3 now also requires the
+  variable set and empty in every round. The pinned SDK (0.3.286) copies
+  `options.env` into the process it spawns without dropping empty values
+  (its `sdk.mjs`, read by the reviewer of step 41's part A; no test covers
+  the SDK itself); the task runner's test checks the empty value is in
+  the options the SDK gets. The reserve real check counts an empty
+  `ANTHROPIC_API_KEY` as the round's own, a value as the user's (a FAIL). Nothing else is OpenRouter's own:
   `check-build-reserve.ts --provider openrouter` reads it from
   `config.json` like any provider, and a test keeps every provider's name
   out of the script.
@@ -8914,3 +8928,12 @@ choice of reserve provider, was nowhere in the phase; step 41 adds it.
   as "the model ID Claude Code recognizes as a Fable model for automatic
   model fallback on third-party providers" (model-config). Whether that
   matters for a provider's model is not known; left open for the backlog.
+- **A cancelled build shown as still cancelling** (the CI of `49f71c7`,
+  Linux only: `builds-manager.test.ts`, "cancel during a round", saw
+  `cancelled` with `cancelling: true`). `finishCancel` saves `cancelled`,
+  then clears the cancel's mark and only then drops its flag; a read in
+  between showed both. Not part A's change: a window of phase 9's cancel.
+  A build's view now says `cancelling` only while its state is not
+  `cancelled`; a test holds the mark's clearing open and fails without
+  the fix. Left as it was: in that window of milliseconds a discard or a
+  rerun is still refused (`build.wrongState`) until the flag drops.

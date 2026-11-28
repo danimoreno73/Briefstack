@@ -239,7 +239,6 @@ provider's guide.
       "name": "openrouter",
       "baseUrl": "https://openrouter.ai/api",
       "model": "anthropic/claude-sonnet-5[1m]",
-      "smallModel": "anthropic/claude-haiku-5.5",
       "keyFile": "/home/briefstack/secrets/openrouter.key",
       "note": "Billed per use; an intermediary: OpenRouter and the model's provider see the cards."
     },
@@ -280,10 +279,13 @@ provider's guide.
   output go to OpenRouter and from there to the model's provider: two
   parties see them, not one. OpenRouter's own guide warns that "Claude Code
   is optimized for Anthropic models and may not work correctly with other
-  providers" and that it "is only guaranteed to work with the Anthropic
-  first-party provider"; a non-Anthropic model behind it may fail where
-  Claude would not. OpenRouter's privacy settings can restrict which
-  providers it routes to.
+  providers": a non-Anthropic model behind it may fail where Claude would
+  not. Even with an Anthropic model, OpenRouter may route a request to
+  another host of that model (its backups), and its guide says Claude Code
+  through OpenRouter "is only guaranteed to work with the Anthropic
+  first-party provider": in OpenRouter's privacy and provider settings,
+  allow only Anthropic, which, as the guide says, "removes non-Anthropic
+  backups for all requests in that account or workspace scope".
 - briefstack never holds a key: it reads the key file when a round on that
   provider starts and puts the key only in that round's environment, with
   every Anthropic credential taken out. The page and the API show the
@@ -323,8 +325,9 @@ protection, not the file layout.
 
 ## 9. Checking it for real
 
-Two checks, prepared in `scripts/real/` and run by you **inside the
-container**, after the server is up:
+Two checks, prepared in `scripts/real/` and run by you after the server is
+up: the reserve build **inside the container**; the access check inside the
+container and, through the tailnet name, from another machine:
 
 - `npx tsx scripts/real/check-server-access.ts --yes ...` signs in, checks the
   cookie, the refusals and the devices, opens a stream and ends it by
@@ -333,8 +336,9 @@ container**, after the server is up:
   accepts) and `--secret-file`. From another machine of your tailnet, give
   `--url https://<your-server>.<your-tailnet>.ts.net:<port>` **as well as**
   `--host`, so the requests go through `tailscale serve` as a phone's do;
-  without `--url` it calls the container's own `127.0.0.1:4870`, which
-  only works inside the container.
+  without `--url` it calls `http://127.0.0.1:4870`, which reaches the
+  server only inside the container or on the host (the port it publishes
+  on its own 127.0.0.1).
 - `npx tsx scripts/real/check-build-reserve.ts --yes ...` runs a short build in
   a temp home whose cards go on with a reserve provider at a forced threshold.
   It spends a little of that provider's credit and no Claude session.
