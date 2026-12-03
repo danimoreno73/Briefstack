@@ -8963,3 +8963,87 @@ choice of reserve provider, was nowhere in the phase; step 41 adds it.
   `ImprovementManager.workingCount()` (from the review of part B, I1: an
   improvement's checks after its session and its real check were not
   counted).
+
+## Phase 12: a reserve round that fails (step 42, 2026-12-03)
+
+The second real check on the server (OpenRouter, a free model, `efcf4d7`)
+passed every security point and failed the functional ones: both cards
+ended `waiting (roundFailed)` with no tokens and no `init` message, and the
+round's error was nowhere once the sandbox was removed. By hand, in the same
+container, Claude Code 2.1.332 answered with the same key and model:
+temporary `HOME`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`,
+`ANTHROPIC_API_KEY=""`, `ANTHROPIC_MODEL`, `claude -p "…" --output-format
+json` (`is_error: false`, only the warning
+`[claude-code:unrecognized_model]`).
+
+### What a failed round now keeps
+
+- **Why nothing was there.** The SDK puts the tail of Claude Code's stderr
+  in its "process exited with code N" error only when it spawns the process
+  itself (`sdk.mjs` of 0.3.286: `stderrTail` is filled by the local spawn's
+  `stderr.on("data")`; the `SpawnedProcess` type says "Custom
+  `spawnClaudeCodeProcess` implementations emit plain process exit"). A
+  round spawns Claude Code itself to end its whole process tree, so the
+  error said only "Claude Code process exited with code 1", the build's
+  card kept it as `detail`, and the build page did not show `detail`. The
+  pipe was also never read, so a Claude Code that wrote more than the
+  pipe's buffer to stderr would have blocked.
+- **Now** (`src/tasks/roundFailure.ts`): the task runner reads stderr
+  (keeping its last 16,000 characters, the first line dropped once cut,
+  since it may start inside a secret) and the exit code, and notes whether
+  the `init` message came and the last result that was not a success. A
+  round that fails keeps a reason (`task.roundFailed`, in the user's
+  language): the SDK's message, the exit code or signal, "no init
+  message" when there was none, the last error result (subtype,
+  `is_error`, `api_error_status`, its errors or text, in one line) and up
+  to 20 last lines of stderr (1,200 characters). Every part has the
+  provider's key replaced wherever it appears, then the usual redaction of
+  lines that look like a secret; the task manager's and the build's own
+  redaction and the removal of absolute paths still apply. The reason is
+  the task's `error` and its round's `error`, and the build's card
+  `detail`; the build page shows `detail` under the card's wait, in the
+  table and on the board, and the task page keeps its line breaks.
+  briefstack's own errors before any process (no `claude`, an unreadable
+  key) keep their text.
+- **A round whose every turn ended in an error** (a result with
+  `is_error`, the API refusing, say) used to end like any round: a
+  proposal with nothing in it, which a build would have joined. It now
+  fails with that reason, which is what "ends with no result" means here;
+  a round in which one turn succeeded ends as before, and the turn's end
+  shows the error result's line instead of nothing. A failed task can
+  have another round, as before. Conservative side: an interactive task
+  whose only turn hit an error is `failed`, not a proposal.
+
+### The round against the command that works (code read, no call)
+
+What briefstack hands to Claude Code in a provider's round
+(`buildTaskQueryOptions`, `cleanEnvironment`, `TASK_ENV`,
+`providerEnvironment`, `taskFlagSettings`), as the pinned SDK turns it into
+a command line (`sdk.mjs` of 0.3.286, read 2026-12-03: `ProcessTransport`
+builds the arguments, then calls `spawnClaudeCodeProcess` with them),
+against the command that answered by hand. "Could stop `init`" says
+whether the difference could make Claude Code exit before its `init`
+message, which is what the real check saw.
+
+| # | The round | By hand | Could stop `init`? |
+|---|---|---|---|
+| 1 | `--model <provider model>` (the SDK: `if(g)B.push("--model",g)`), and `ANTHROPIC_MODEL` taken out (`cleanEnvironment`) | `ANTHROPIC_MODEL=<model>` | Unlikely, not certain. In Claude Code's own code (2.1.336, the binary on this machine; the container has 2.1.332) the "is not a recognized model id" check returns "recognized" whenever the base URL is not Anthropic's (`hna`: `if(Ee()!=="firstParty"\|\|!ka())return{recognized:!0}`; `ka()` is false with a custom `ANTHROPIC_BASE_URL`). That check was read where the model is switched during a session; the path of the `--model` flag at start was not found in the minified code. The documentation says nothing about `--model` refusing a gateway's name. |
+| 2 | `--input-format stream-json --output-format stream-json --verbose`, the prompt on stdin after an `initialize` request | `-p "…" --output-format json` | Possible: the `initialize` request carries the SDK's hooks and skills; a refusal there ends the process before `init`. |
+| 3 | `--permission-mode default`, `--permission-prompt-tool stdio` (`canUseTool`) | none (print mode's default) | Unlikely: a permission is asked only when a tool is called, after `init`. |
+| 4 | `--tools <the closed list>`; `--allowedTools Skill(<name>)` for each project skill | all tools | Unlikely; untested with a provider. |
+| 5 | `--setting-sources=project`; `--settings <json>`: the command-hook guard (`node <guardCommand.js> <rules>`), the project's deny and ask rules, `claudeMdExcludes`, `disableBundledSkills`, `disableSkillShellExecution`, a built-in plugin off | the user's settings, none of these | Possible: a setting Claude Code refuses ends it at start. The same settings run every ordinary task on the user's PC, but **no task round, Claude or provider, has ever run in the container**. |
+| 6 | `--strict-mcp-config`, no MCP server | default | Unlikely. |
+| 7 | the SDK's hook callbacks (`PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `SubagentStart`, `SubagentStop`, `SessionEnd`) in `initialize` | none | Possible, as 2. |
+| 8 | our own spawn: `detached` on Linux (its own process group), stdio piped, stderr never read until this step | Claude Code started by the shell | Unlikely to stop `init`; it hid the reason. |
+| 9 | `HOME` is the service user's: Claude Code's own config there (`~/.claude.json`, `~/.claude/`), with the Claude Pro sign-in (`/login`); only the project's settings are read | a **temporary `HOME`**, no sign-in, no config | Possible: a sign-in to Anthropic and a provider's token side by side are not described for this case. `ANTHROPIC_AUTH_TOKEN` comes before a subscription in Claude Code's authentication order (code.claude.com/docs/en/authentication), which says it should not matter. |
+| 10 | environment: `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`, `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS`, `CLAUDE_CODE_DISABLE_CRON`, `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY`, `CLAUDE_CODE_SUBAGENT_MODEL`, `ANTHROPIC_DEFAULT_{OPUS,SONNET,FABLE,HAIKU}_MODEL`, `BRIEFSTACK_HOME`; the SDK adds `CLAUDE_CODE_ENTRYPOINT=sdk-ts` and drops `NODE_OPTIONS` | the by-hand variables (also with the `ANTHROPIC_DEFAULT_*` aliases, which answered too) | Unlikely each; not tried together by hand. |
+| 11 | `cwd` the task's worktree in the sandbox, its settings file hidden | a temporary folder | Unlikely. |
+
+**No cause is certain from the code**, so nothing is changed on a guess.
+The squid log's short answers from `openrouter.ai` (about 13 KB and 1 KB) on
+each round say Claude Code reached the provider before it stopped: whatever
+it asked there is not known. The next real run shows the reason (part A);
+`scripts/real/diagnose-provider-round.ts` tries the round with one of
+these differences taken away at a time (1, 4, 5, 7, 8, 9, 10, and
+`settingSources: []`), and with Claude (`--claude`) to tell the container
+from the provider.

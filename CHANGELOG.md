@@ -8,7 +8,11 @@ What phase 12 adds ([brief](docs/BRIEF-phase-12.md),
 Dani (fase 12)"). Checked for real so far: the server access check
 (`scripts/real/check-server-access.ts`, no model) passed inside the
 container and through the tailnet name on 2026-11-28; the reserve build
-check (`scripts/real/check-build-reserve.ts`) is still to be run.
+check (`scripts/real/check-build-reserve.ts`) ran on 2026-12-03 with
+OpenRouter and a free model: its security points passed, and both rounds
+failed before Claude Code's `init` message, for a reason that was not
+kept (now kept, below; `scripts/real/diagnose-provider-round.ts` narrows
+it down).
 
 **Server changes needed** (for a server already running a build of phase
 12 from `fb43616`; a new server follows [docs/server.md](docs/server.md)):
@@ -69,6 +73,12 @@ server can wait for `0` (server.md §3).
   short git steps of an apply or a revert. Open without a session in server mode, so a
   server that updates itself can wait for `0`
   ([docs/server.md](docs/server.md), §3).
+- **A failed round says why.** A task's or a build card's round that ends
+  with no result keeps the SDK's message, the exit code, whether Claude
+  Code started the session, its last error result and the last lines it
+  wrote to stderr (redacted, never a provider's key); the build page shows
+  it under the card's wait and the task page as its error. A round whose
+  every turn ended in an error now fails instead of ending with nothing.
 - A build already cancelled is no longer shown as still cancelling for the
   moment its cancel's mark is cleared.
 - `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` now reaches briefstack's

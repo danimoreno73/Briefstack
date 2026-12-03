@@ -357,5 +357,13 @@ container and, through the tailnet name, from another machine:
 - `npx tsx scripts/real/check-build-reserve.ts --yes ...` runs a short build in
   a temp home whose cards go on with a reserve provider at a forced threshold.
   It spends a little of that provider's credit and no Claude session.
+  Each card that waits prints why; `--keep` leaves its sandbox folder in
+  place to look at.
+- `npx tsx scripts/real/diagnose-provider-round.ts --yes --provider <name>`,
+  when a provider's round fails: one minimal round as a build runs it, then
+  the same round with one difference from a plain `claude -p` taken away at
+  a time, until one works. `--claude` first runs the round on Claude, to
+  tell the container from the provider. It spends up to nine short rounds
+  of the provider and, with `--claude`, one of your plan.
 
 Each script's header says what it needs, what it checks and what it spends.
