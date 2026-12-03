@@ -29,6 +29,12 @@
 // Spends: two short sessions on the provider (each card one round, no fix
 // round), billed to its key. No Claude session: no planner, no usage reading.
 // The key is read by this script only to look for it; it is never printed.
+//
+// Each card that waits prints why (phase 12, step 42: a failed round's
+// reason, redacted by the server). `--keep` leaves the sandbox folder in
+// place at the end, to look at the task and build records: it holds the
+// sample project and the temp home, not the key (check 5 looks for it in
+// every file); remove it by hand when done.
 
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -120,7 +126,11 @@ try {
   console.log(`Provider ${provider.name}: ${provider.baseUrl}, model ${provider.model}${smallModel}, its file ${provider.keyFile}: read, and its content never printed.`);
 
   const box = await sandbox('build-reserve');
-  check.add(() => box.cleanup());
+  if (process.argv.includes('--keep')) {
+    check.add(async () => {
+      console.log(`\n--keep: the sandbox stays at ${box.dir}. It holds the sample project and the temp home (tasks, builds, sessions), not the key; remove it by hand when done.`);
+    });
+  } else check.add(() => box.cleanup());
   const tap = newTap();
   // Handed to the task runner, so its sessions are closed with the server, as `startWeb`'s own tapped query.
   const tapped = tappedQuery(tap);
@@ -160,7 +170,12 @@ try {
   verdict('2. the build started with the reserve', start.status === 200 && (start.json() as { settings?: { reserve?: string } }).settings?.reserve === provider.name, `${start.status} ${start.body.slice(0, 200)}`);
   const done = await waitBuild(web, id, TERMINAL, 30 * 60_000);
   const cards = done.tasks as (BuildSeen['tasks'][number] & { provider?: string })[];
-  for (const card of cards) console.log(`   card ${card.n} ${card.title}: ${card.state}${card.reason === undefined ? '' : ` (${card.reason})`}, provider ${card.provider ?? 'Claude'}, tokens ${JSON.stringify(card.task?.claudeTokens ?? null)}, denied ${JSON.stringify(card.denied ?? [])}`);
+  for (const card of cards) {
+    console.log(`   card ${card.n} ${card.title}: ${card.state}${card.reason === undefined ? '' : ` (${card.reason})`}, provider ${card.provider ?? 'Claude'}, tokens ${JSON.stringify(card.task?.claudeTokens ?? null)}, denied ${JSON.stringify(card.denied ?? [])}`);
+    // Why it waits, as the server kept it (redacted there; the provider's secret is taken out once more here).
+    const why = (card.detail ?? '').split(key).join('[redacted]');
+    if (why !== '') console.log(why.split('\n').map((line) => `     | ${line}`).join('\n'));
+  }
   verdict('2. the build ran to its end on its own (finished)', done.state === 'finished', `${done.state}${done.pause === undefined ? '' : ` ${JSON.stringify(done.pause)}`}`);
   verdict('2. both cards ran on the provider', cards.length === 2 && cards.every((card) => card.provider === provider.name), cards.map((card) => card.provider ?? 'Claude').join(', '));
   verdict('2. both cards were applied to the build\'s branch', cards.every((card) => card.state === 'applied'), cards.map((card) => card.state).join(', '));

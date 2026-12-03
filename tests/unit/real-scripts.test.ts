@@ -1328,6 +1328,17 @@ describe('phase 12 real check (check-build-reserve): a build that goes on with a
     expect(script).toContain("verdict('3. ANTHROPIC_API_KEY is set and empty in a provider round', shapes.length > 0 && shapes.every((shape) => shape.emptyApiKey)");
   });
 
+  // Phase 12, step 42.
+  it('prints why each waiting card waits, the key taken out once more, and --keep leaves the sandbox, saying where and what it holds', async () => {
+    const script = await read();
+    expect(script).toContain("const why = (card.detail ?? '').split(key).join('[redacted]');");
+    expect(script).toContain('console.log(why.split(');
+    // Without --keep the sandbox goes as before; with it, it is named and nothing removes it.
+    expect(script).toMatch(/if \(process\.argv\.includes\('--keep'\)\) \{[\s\S]+?\} else check\.add\(\(\) => box\.cleanup\(\)\);/);
+    expect(script).toContain('not the key; remove it by hand when done');
+    expect(printing(script, ['key'])).toEqual([]);
+  });
+
   it('its command is a valid item of a build\'s list, and its script writes yes or no, never the value', async () => {
     const script = await read();
     const { approvedListProblems } = await import('../../src/builds/commands.js');
@@ -1362,6 +1373,66 @@ describe('phase 12 real check (check-build-reserve): a build that goes on with a
     expect(err).toContain('Run it again with --yes');
     expect(err).toContain('no Claude session');
     expect(err).not.toContain('starts a real Claude Code session');
+  });
+});
+
+describe('phase 12 real diagnosis (diagnose-provider-round): one minimal round, then one difference taken away at a time', { timeout: 60_000 }, () => {
+  const read = () => readFile(path.join(PACKAGE_ROOT, 'scripts', 'real', 'diagnose-provider-round.ts'), 'utf8');
+
+  it('asks for --yes, reads the provider before its sandbox, and runs the real task runner with a deadline per round', async () => {
+    const script = await read();
+    expect(script).toContain('requireConfirmation(');
+    expect(script).toContain('50 requests a day');
+    expect(script).not.toContain('bypassPermissions');
+    expect(script.indexOf('reserveProvidersOf(await readConfig(configFilePath(systemPathEnv())))')).toBeLessThan(script.indexOf("await sandbox('diagnose-round')"));
+    expect(script).toContain('.find((entry) => entry.name === name)');
+    expect(script).not.toMatch(/deepseek|moonshot|kimi|openrouter\.ai/i);
+    expect(script).toContain('new TaskSdkRunner({ pathEnv, lang: \'en\', query })');
+    // A build's round: unattended, every command or request denied, its first turn ends it, and a deadline stops it.
+    expect(script).toContain('unattended: true,');
+    expect(script).toContain("new TaskApprovals(path.join(taskDir, 'approvals'), async () => 'deny')");
+    expect(script).toContain("if (event.kind === 'status' && event.status === 'turnEnded') finish();");
+    expect(script).toContain('const timer = setTimeout(() => void handle.stop(), ROUND_MS);');
+    expect(script).toContain('const ROUND_MS = 3 * 60_000;');
+    // Each SDK session is closed with the check.
+    expect(script).toContain('return check.query(watched(sdkQuery({ prompt: params.prompt, options }), seen, secrets));');
+    expect(script).toContain('process.exit(check.exitCode(ok))');
+  });
+
+  it('tries the variants in the order of the decision, one change each, stops at the first that works, and caps them', async () => {
+    const script = await read();
+    const names = [...script.matchAll(/^\s+(?:\{ )?name: '([a-z-]+)',/gm)].map((match) => match[1]);
+    expect(names).toEqual(['as-is', 'model-by-env', 'no-tools-skills', 'no-settings', 'no-hooks', 'sdk-spawn', 'no-setting-sources', 'temp-home', 'fewer-env']);
+    expect(script).toContain("apply: (options) => options },");
+    expect(script).toContain("...without(options, 'model'), env: { ...options.env, ...(provider === undefined ? {} : { ANTHROPIC_MODEL: provider.model }) }");
+    expect(script).toContain("settingSources: [] })");
+    // The scrub of credentials stays on in every variant.
+    expect(script).not.toMatch(/EXTRA_ENV = \[[^\]]*SUBPROCESS_ENV_SCRUB/);
+    expect(script).toMatch(/if \(await round\(n, variant, provider\)\) \{\s+found = variant\.name;\s+break;/);
+    expect(script).toContain('for (const variant of VARIANTS.slice(0, max))');
+    expect(script).toContain('if (!Number.isInteger(max) || max < 1 || max > VARIANTS.length)');
+    // --claude: the same round on Claude first, sonnet at effort low.
+    expect(script).toContain("model: on === undefined ? 'sonnet' : on.model,");
+    expect(script.indexOf('if (withClaude) {')).toBeLessThan(script.indexOf('if (provider !== undefined) {\n    let found'));
+  });
+
+  it('prints only redacted text: never the key, its stderr and reasons through the redaction', async () => {
+    const script = await read();
+    expect(printing(script, ['key', 'secrets'])).toEqual([]);
+    expect(script).toContain('const reason = outcome.kind === \'failed\' ? hideSecrets(outcome.error, secrets) : \'\';');
+    expect(script).toContain('const lines = stderrLines(seen.stderr.value(), secrets);');
+    expect(script).toContain('const failed = resultError(message, secrets);');
+  });
+
+  it('without --yes it exits with 2 and starts nothing', async () => {
+    const child = spawn(process.execPath, ['--import', 'tsx', path.join('scripts', 'real', 'diagnose-provider-round.ts')], { cwd: PACKAGE_ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+    let err = '';
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (chunk: string) => (err += chunk));
+    const code = await new Promise<number | null>((resolve) => child.once('exit', resolve));
+    expect(code).toBe(2);
+    expect(err).toContain('Run it again with --yes');
+    expect(err).toContain('up to nine short rounds');
   });
 });
 
