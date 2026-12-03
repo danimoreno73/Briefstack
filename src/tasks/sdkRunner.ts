@@ -1,4 +1,4 @@
-import { query as sdkQuery, type CanUseTool, type HookCallback, type Options, type PermissionResult, type Query, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import { query as sdkQuery, type CanUseTool, type HookCallback, type Options, type PermissionResult, type Query, type SDKMessage, type SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { resolveHome, type PathEnv } from '../config/index.js';
 import { findClaudeExecutable } from '../creation/claudeBinary.js';
@@ -17,6 +17,7 @@ import { claudeUsageOf, closeTaskSession, codexDelegateFor, openTaskSession, tas
 import { taskFlagSettings, taskTools, TASK_ENV } from './session.js';
 import { isAnthropicCredential, providerEnvironment, readProviderKey } from '../providers/env.js';
 import { describeCommand, TaskApprovals, TASK_HOOK_TIMEOUT_S } from './shell.js';
+import { resultError, roundFailedError, StderrTail } from './roundFailure.js';
 
 /**
  * The real task runner (BRIEF-phase-7 §3.2): one round of a task as an
@@ -45,6 +46,8 @@ const askInputSchema = z.object({ questions: z.array(questionSchema).min(1).max(
 const CANCELLED_MESSAGE = 'The user cancelled this task. Stop now.';
 const MAX_SUMMARY = 4000;
 const IDLE_AFTER_RESULT_MS = 15 * 60_000;
+/** After the SDK reports a failure, how long the last lines of stderr may take to arrive. */
+const STDERR_SETTLE_MS = 1000;
 
 export interface TaskSdkRunnerDeps {
   pathEnv: PathEnv;
@@ -117,6 +120,15 @@ class TaskSdkRun {
   private requests = 0;
   private effortReported = false;
   private summary: string | undefined;
+  /** For the reason of a round that ends with no result (phase 12, step 42). */
+  private initSeen = false;
+  private succeeded = false;
+  private lastResultError: string | undefined;
+  private readonly stderr = new StderrTail();
+  private exit: { code: number | null; signal: string | null } | undefined;
+  private stderrClosed: Promise<void> = Promise.resolve();
+  /** The provider's key, once read: taken out of every reason. */
+  private secrets: string[] = [];
   private readonly agents = new Map<string, string>();
   /** Tool calls the user allowed in the hook's dialog: `canUseTool` does not ask again. */
   private readonly decidedCalls = new Set<string>();
@@ -196,7 +208,9 @@ class TaskSdkRun {
       // A reserve provider's round (phase 12): its key, read now, goes only into this round's environment, and the
       // user's own Anthropic credentials are named among what is not passed (names only; review of M4, 8).
       const provider = this.options.provider;
-      const env = provider === undefined ? clean.env : providerEnvironment(clean.env, provider, await readProviderKey(provider));
+      const key = provider === undefined ? undefined : await readProviderKey(provider);
+      if (key !== undefined) this.secrets = [key];
+      const env = provider === undefined || key === undefined ? clean.env : providerEnvironment(clean.env, provider, key);
       const removed = provider === undefined ? clean.removed : [...clean.removed, ...Object.keys(clean.env).filter((name) => isAnthropicCredential(name))];
       this.options.io.emit({ kind: 'status', status: 'starting', ...(removed.length > 0 ? { message: `Not passed to Claude Code: ${removed.join(', ')}` } : {}) });
 
@@ -215,7 +229,7 @@ class TaskSdkRun {
         hooks,
         canUseTool: (toolName, input, extra) => this.canUseTool(toolName, input, extra.toolUseID, extra.agentID),
         abortController: this.abort,
-        spawn: (spawnOptions) => this.tracked.spawn(spawnOptions),
+        spawn: (spawnOptions) => this.watch(this.tracked.spawn(spawnOptions)),
         mcpServers: this.codex === undefined || this.options.codex === undefined ? {} : { [TASK_TOOLS_SERVER_NAME]: createTaskToolsServer(this.codex, this.options.codex) },
       });
       this.input.push({ type: 'user', message: { role: 'user', content: this.options.prompt }, parent_tool_use_id: null });
@@ -225,13 +239,30 @@ class TaskSdkRun {
         if (this.stopped) break;
       }
       this.clearIdle();
-      return this.stopped ? { kind: 'stopped' } : { kind: 'ended', ...(this.summary === undefined ? {} : { summary: this.summary }) };
+      if (this.stopped) return { kind: 'stopped' };
+      // A round whose every turn ended in an error (the API refused, say) has nothing to review: it failed, and says why.
+      if (!this.cancelled && !this.succeeded && this.lastResultError !== undefined) {
+        this.options.io.emit({ kind: 'status', status: 'error' });
+        return { kind: 'failed', error: this.text(roundFailedError({ init: this.initSeen, result: this.lastResultError, stderr: this.stderr.value(), secrets: this.secrets, ...(this.exit === undefined ? {} : { exit: this.exit }) })) };
+      }
+      return { kind: 'ended', ...(this.summary === undefined ? {} : { summary: this.summary }) };
     } catch (error) {
       this.clearIdle();
       this.rejectSession(error);
       if (this.stopped) return { kind: 'stopped' };
       this.options.io.emit({ kind: 'status', status: 'error' });
-      return { kind: 'failed', error: this.text(error) };
+      // briefstack's own errors (no `claude`, an unreadable key) came before any process: their text says it all.
+      if (isBriefstackError(error)) return { kind: 'failed', error: this.text(error) };
+      await Promise.race([this.stderrClosed, new Promise((resolve) => setTimeout(resolve, STDERR_SETTLE_MS).unref())]);
+      const reason = roundFailedError({
+        message: error instanceof Error ? error.message : String(error),
+        init: this.initSeen,
+        stderr: this.stderr.value(),
+        secrets: this.secrets,
+        ...(this.exit === undefined ? {} : { exit: this.exit }),
+        ...(this.lastResultError === undefined ? {} : { result: this.lastResultError }),
+      });
+      return { kind: 'failed', error: this.text(reason) };
     } finally {
       // A Codex call still running ends with the session, and is recorded before the round's end is.
       this.codex?.stop();
@@ -243,6 +274,27 @@ class TaskSdkRun {
         await closeTaskSession(this.options.sessionsDir, this.claimed, this.cancelled ? 'cancelled' : this.afterResult || this.summary !== undefined ? 'completed' : 'failed').catch(() => undefined);
       }
     }
+  }
+
+  /**
+   * Keeps the end of what Claude Code writes to stderr and how it exited (phase 12, step 42). The SDK reads stderr
+   * only from a process it spawned itself; reading it here also keeps the pipe from filling up.
+   */
+  private watch(child: SpawnedProcess): SpawnedProcess {
+    const streams = child as unknown as { stderr?: NodeJS.ReadableStream | null; once?: (event: 'close', listener: () => void) => void };
+    const stderr = streams.stderr;
+    if (stderr !== undefined && stderr !== null) {
+      stderr.on('data', (chunk: Buffer | string) => this.stderr.push(chunk));
+      stderr.on('error', () => undefined);
+      this.stderrClosed = new Promise((resolve) => {
+        stderr.once('end', () => resolve());
+        stderr.once('close', () => resolve());
+      });
+    }
+    child.on('exit', (code, signal) => {
+      this.exit = { code, signal };
+    });
+    return child;
   }
 
   private text(error: unknown): string {
@@ -345,18 +397,24 @@ class TaskSdkRun {
   private onMessage(message: SDKMessage): void {
     this.armIdle();
     if (message.type === 'system' && message.subtype === 'init') {
+      this.initSeen = true;
       this.isOwn(message.session_id);
       this.options.io.emit({ kind: 'status', status: 'running' });
       return;
     }
     if (message.type === 'result') {
       this.afterResult = true;
-      const last = 'result' in message && typeof message.result === 'string' ? redactSecretLines(message.result.trim()).slice(0, MAX_SUMMARY) : '';
+      // A turn that ended in an error (phase 12, step 42): why, kept for the round's reason and shown as the turn's end.
+      const failed = resultError(message, this.secrets);
+      if (failed === undefined) this.succeeded = true;
+      this.lastResultError = failed;
+      const last = failed === undefined && 'result' in message && typeof message.result === 'string' ? redactSecretLines(message.result.trim()).slice(0, MAX_SUMMARY) : '';
       if (last !== '') this.summary = last;
       // Claude's tokens so far (phase 9, step 33): before the turn's end, which may end a build's round.
       const usage = claudeUsageOf(message);
       if (usage !== undefined) this.options.io.emit({ kind: 'usage', usage });
-      this.options.io.emit({ kind: 'status', status: 'turnEnded', ...(last === '' ? {} : { message: last }) });
+      const shown = failed ?? last;
+      this.options.io.emit({ kind: 'status', status: 'turnEnded', ...(shown === '' ? {} : { message: shown }) });
       this.armIdle();
     }
   }

@@ -1,4 +1,6 @@
+import { EventEmitter } from 'node:events';
 import { readFile, readdir } from 'node:fs/promises';
+import { PassThrough } from 'node:stream';
 import path from 'node:path';
 import type { HookCallback, Options, Query, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -78,7 +80,7 @@ afterEach(() => cleanup());
 // The user's own credentials, as the server's environment may hold them (built at run time: nothing secret-looking in the repo).
 const USER_TOKEN = ['user', 'token', 'x'.repeat(20)].join('-');
 
-function start(skills: string[] = [], unattended = false, provider?: ReserveProvider) {
+function start(skills: string[] = [], unattended = false, provider?: ReserveProvider, deps: { query?: (options: Options) => Query; tracked?: () => TrackedSpawn } = {}) {
   const runner = new TaskSdkRunner({
     pathEnv: {
       env: { PATH: 'x', ANTHROPIC_MODEL: 'opus', CLAUDE_CODE_ENTRYPOINT: 'cli', CLAUDE_CODE_SYNC_SKILLS: '1', ANTHROPIC_AUTH_TOKEN: USER_TOKEN, CLAUDE_CODE_OAUTH_TOKEN: USER_TOKEN, HTTPS_PROXY: 'http://proxy.invalid:3128' },
@@ -88,10 +90,10 @@ function start(skills: string[] = [], unattended = false, provider?: ReserveProv
     },
     query: (params) => {
       options = params.options;
-      return fake as unknown as Query;
+      return deps.query?.(params.options as Options) ?? (fake as unknown as Query);
     },
     findExecutable: () => '/bin/claude',
-    tracked: noTree,
+    tracked: deps.tracked ?? noTree,
   });
   const approvalsDir = path.join(dir, 'home', 'tasks', 'abc123-0f0f', 'approvals');
   const start: TaskRunnerStartOptions = {
@@ -361,5 +363,86 @@ describe('TaskSdkRunner: tool calls', () => {
     expect(rules).toMatchObject({ cancelled: true, sessionIds: [SESSION] });
     await handle.stop();
     expect(await handle.done).toEqual({ kind: 'stopped' });
+  });
+});
+
+// Phase 12, step 42: a round that ends with no result says why.
+describe('TaskSdkRunner: why a round failed', () => {
+  const providerWithKey = async (): Promise<{ key: string; provider: ReserveProvider }> => {
+    const key = ['prov', 'key', 'z'.repeat(24)].join('-');
+    await writeTree(dir, { 'provider.key': `${key}\n` });
+    return { key, provider: { name: 'openrouter', baseUrl: 'https://openrouter.invalid/api', model: 'free-model', keyFile: path.join(dir, 'provider.key') } };
+  };
+
+  /** A process Claude Code could be: stderr, an exit, and nothing else. */
+  const fakeChild = () => {
+    const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), killed: false, exitCode: null as number | null, kill: () => true });
+    return child;
+  };
+
+  it('a process that exits before its init: the SDK\'s message, the exit code, the last lines of stderr, and never the key', async () => {
+    const { key, provider } = await providerWithKey();
+    const child = fakeChild();
+    const tracked = (): TrackedSpawn => ({ spawn: () => child as never, killTree: async () => undefined });
+    // What the SDK does with a process that fails at its start: spawn it, see it exit, throw.
+    const failing = (sdkOptions: Options): Query =>
+      ({
+        [Symbol.asyncIterator]() {
+          return this;
+        },
+        async next() {
+          sdkOptions.spawnClaudeCodeProcess?.({ command: '/bin/claude', args: [], cwd: worktree, env: {}, signal: new AbortController().signal });
+          child.stderr.write('[claude-code:unrecognized_model] free-model\n');
+          child.stderr.write(`Request failed with Authorization: Bearer ${key}\n`);
+          child.stderr.write('Error: 404 page not found at https://openrouter.invalid/api/v1/something\n');
+          child.stderr.end();
+          child.exitCode = 1;
+          child.emit('exit', 1, null);
+          throw new Error('Claude Code process exited with code 1');
+        },
+        close: () => undefined,
+      }) as unknown as Query;
+    const { handle } = start([], true, provider, { query: failing, tracked });
+    const outcome = await handle.done;
+    expect(outcome.kind).toBe('failed');
+    const error = outcome.kind === 'failed' ? outcome.error : '';
+    expect(error).toContain('Claude Code process exited with code 1');
+    expect(error).toContain('Exit code: 1.');
+    expect(error).toContain('no init message');
+    expect(error).toContain('[claude-code:unrecognized_model] free-model');
+    expect(error).toContain('404 page not found');
+    expect(error).not.toContain(key);
+    expect(JSON.stringify(events)).not.toContain(key);
+  });
+
+  it('a session whose every turn ended in an error: failed, with the result\'s status and errors, the key taken out', async () => {
+    const { key, provider } = await providerWithKey();
+    const { handle } = start([], true, provider);
+    await until(() => options !== undefined, 'query');
+    fake.push({ type: 'system', subtype: 'init', session_id: SESSION, tools: [] });
+    fake.push({ type: 'result', subtype: 'success', is_error: true, api_error_status: 404, result: `No endpoints found for free-model (sent with ${key})`, session_id: SESSION });
+    await until(() => events.some((event) => event.kind === 'status' && event.status === 'turnEnded'), 'the turn\'s end');
+    const ended = events.find((event) => event.kind === 'status' && event.status === 'turnEnded');
+    expect(ended).toMatchObject({ message: expect.stringContaining('API status 404') });
+    fake.close();
+    const outcome = await handle.done;
+    expect(outcome.kind).toBe('failed');
+    const error = outcome.kind === 'failed' ? outcome.error : '';
+    expect(error).toContain('no turn that succeeded');
+    expect(error).toContain('success, is_error true, API status 404: No endpoints found for free-model');
+    expect(error).not.toContain('no init message');
+    expect(error).not.toContain(key);
+    expect(JSON.stringify(events)).not.toContain(key);
+  });
+
+  it('an error and then a turn that succeeds: the round ends as before, with its summary', async () => {
+    const { handle } = start([], true);
+    await until(() => options !== undefined, 'query');
+    fake.push({ type: 'system', subtype: 'init', session_id: SESSION, tools: [] });
+    fake.push({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['overloaded'], session_id: SESSION });
+    fake.push({ type: 'result', subtype: 'success', is_error: false, result: 'Done.', session_id: SESSION });
+    await until(() => events.filter((event) => event.kind === 'status' && event.status === 'turnEnded').length === 2, 'two turns');
+    fake.close();
+    expect(await handle.done).toEqual({ kind: 'ended', summary: 'Done.' });
   });
 });

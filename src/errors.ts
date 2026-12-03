@@ -91,6 +91,11 @@ export interface ErrorParams {
   /** Phase 12, M4: reserve providers. Never the key, only the provider and its file's path. */
   'provider.keyUnreadable': { name: string; file: string };
   'provider.notFound': { name: string };
+  /**
+   * Phase 12, step 42: why a task's round ended with no result. Every text is redacted and without the provider's key
+   * (`src/tasks/roundFailure.ts`). `message` absent: the session ran, but none of its turns succeeded.
+   */
+  'task.roundFailed': { message?: string; exitCode?: string; init: boolean; result?: string; stderr?: string };
   'build.reserveUnknown': { name: string };
   'web.invalidJson': { detail: string };
   'web.invalidBody': { issues: string[] };

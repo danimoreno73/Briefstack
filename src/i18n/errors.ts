@@ -217,6 +217,16 @@ const errors = defineCatalogue<ErrorMessages>({
     'codex.serverMode': () => 'Codex is off while briefstack runs in server mode.',
     'provider.keyUnreadable': (p) => `The key of the reserve provider "${p.name}" cannot be read from ${p.file}: the file must exist and hold the key on one line.`,
     'provider.notFound': (p) => `There is no reserve provider "${p.name}" in config.json.`,
+    'task.roundFailed': (p) =>
+      [
+        p.message === undefined ? 'Claude Code\'s session ended with no turn that succeeded.' : `Claude Code's session failed: ${p.message}`,
+        p.exitCode === undefined ? '' : `Exit code: ${p.exitCode}.`,
+        p.init ? '' : 'Claude Code never started the session (no init message).',
+        p.result === undefined ? '' : `Its last result: ${p.result}`,
+        p.stderr === undefined ? '' : `The last lines Claude Code wrote to stderr:\n${p.stderr}`,
+      ]
+        .filter((line) => line !== '')
+        .join('\n'),
     'build.reserveUnknown': (p) => `There is no reserve provider "${p.name}" in config.json: choose another, or pause at the threshold.`,
     'server.signInFailed': () => 'That is not the access secret.',
     'server.signInLocked': (p) => `Too many wrong access secrets: signing in is locked for ${Math.ceil(p.seconds / 60)} more minutes.`,
@@ -465,6 +475,16 @@ const errors = defineCatalogue<ErrorMessages>({
     'codex.serverMode': () => 'Codex está apagado mientras briefstack funciona en modo servidor.',
     'provider.keyUnreadable': (p) => `No se puede leer la clave del proveedor de reserva "${p.name}" en ${p.file}: el fichero debe existir y tener la clave en una línea.`,
     'provider.notFound': (p) => `No hay ningún proveedor de reserva "${p.name}" en config.json.`,
+    'task.roundFailed': (p) =>
+      [
+        p.message === undefined ? 'La sesión de Claude Code terminó sin ningún turno que saliera bien.' : `Falló la sesión de Claude Code: ${p.message}`,
+        p.exitCode === undefined ? '' : `Código de salida: ${p.exitCode}.`,
+        p.init ? '' : 'Claude Code no llegó a empezar la sesión (no hubo mensaje init).',
+        p.result === undefined ? '' : `Su último resultado: ${p.result}`,
+        p.stderr === undefined ? '' : `Las últimas líneas que Claude Code escribió en stderr:\n${p.stderr}`,
+      ]
+        .filter((line) => line !== '')
+        .join('\n'),
     'build.reserveUnknown': (p) => `No hay ningún proveedor de reserva "${p.name}" en config.json: elige otro, o pausa en el umbral.`,
     'server.signInFailed': () => 'Ese no es el secreto de acceso.',
     'server.signInLocked': (p) => `Demasiados secretos de acceso incorrectos: el inicio de sesión está bloqueado ${Math.ceil(p.seconds / 60)} minutos más.`,
