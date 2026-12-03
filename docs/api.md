@@ -1053,7 +1053,12 @@ the prompt cache's reads and writes (in brackets on the page). `settings` is wha
 `{ reason: usage | usageUnread | user, at, until?, fiveHour?, sevenDay? }`.
 The live view adds `pausing`, `cancelling` and `waitingSlot` (the shared
 limit is full) when true. `detail` and `error` are redacted and without
-absolute paths.
+absolute paths. With `roundFailed`, `detail` is the round's reason (phase
+12, step 42), the same text as the task's `error` and its round's `error`:
+the SDK's message, the exit code, whether Claude Code started the session
+(its `init` message), its last error result and up to 20 last lines of
+Claude Code's stderr, without a reserve provider's key. A round whose every
+turn ended in an error result is `failed` with that reason.
 
 A build holds its project (no ordinary task, no other build) in every
 state but `applied`, `reverted` and `discarded`. While the build's loop
