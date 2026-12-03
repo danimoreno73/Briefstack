@@ -498,6 +498,15 @@ function Progress({ build }: { build: BuildViewUi }) {
                 </td>
                 <td role="cell" class="t-small td-stack-detail" data-label={t.buildColDetail}>
                   {task.reason !== undefined && <span data-testid="build-task-reason">{t.buildWaitReason(task.reason)}</span>}
+                  {/* Why, as the server kept it, redacted (phase 12, step 42: a failed round's reason). */}
+                  {task.reason !== undefined && task.detail !== undefined && (
+                    <details>
+                      <summary>{t.buildReasonDetail}</summary>
+                      <pre class="request request-clip" data-testid="build-task-detail">
+                        {task.detail}
+                      </pre>
+                    </details>
+                  )}
                   {task.skippedFor !== undefined && <span>{t.buildSkippedFor(task.skippedFor)}</span>}
                   {task.commit !== undefined && <code>{task.commit.slice(0, 7)}</code>}
                   {task.taskId !== undefined && task.state === 'waiting' && (
@@ -601,6 +610,14 @@ function Board({ build }: { build: BuildViewUi }) {
                       </p>
                     )}
                     {task.reason !== undefined && <p class="t-small">{t.buildWaitReason(task.reason)}</p>}
+                    {task.reason !== undefined && task.detail !== undefined && (
+                      <details>
+                        <summary class="t-small">{t.buildReasonDetail}</summary>
+                        <pre class="request request-clip" data-testid="build-card-detail">
+                          {task.detail}
+                        </pre>
+                      </details>
+                    )}
                     {/* Why it is under Skipped, as phase 9's table says it (review of M4). */}
                     {task.state === 'skipped' && task.skippedFor !== undefined && (
                       <p class="t-small" data-testid="build-card-skipped">

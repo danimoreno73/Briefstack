@@ -802,7 +802,7 @@ export function TaskPage({ id }: { id: string }) {
               {view.allowedForTask !== undefined && <p class="t-small muted">{t.taskAllowedForTask(view.allowedForTask)}</p>}
               {view.error !== undefined && (
                 <Note tone="danger" testId="task-error">
-                  {view.error}
+                  <span class="keep-lines">{view.error}</span>
                 </Note>
               )}
               {view.applied !== undefined && <Note tone="plain" testId="task-applied">{t.taskApplied(shortSha(view.applied.commit), formatWhen(view.applied.at, lang))}</Note>}

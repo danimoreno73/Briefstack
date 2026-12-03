@@ -247,6 +247,28 @@ test.describe('builds: a failed check', () => {
   });
 });
 
+test.describe('builds: a failed round says why', () => {
+  // Phase 12, step 42: "Notes" fails as a session that exits at its start would; the card keeps the reason.
+  const failing: TaskFakeScript = (round, prompt) =>
+    /The task: Notes/.test(prompt)
+      ? { steps: [{ kind: 'fail', error: "Claude Code's session failed: Claude Code process exited with code 1\nExit code: 1.\nThe last lines Claude Code wrote to stderr:\nboom at start" }] }
+      : byTitle(round, prompt);
+  test.use({ appOptions: { taskScript: failing } });
+
+  test('the table and the board show the reason under the card\'s wait', async ({ page, app }) => {
+    await codeProject(app, 'garden', 'Garden', { 'docs/BRIEF.md': BRIEF });
+    await plan(page, app);
+    await startBuild(page, { fixRounds: '0' });
+    await expect(page.getByTestId('build-state')).toHaveText('Finished', SLOW);
+    await expect(page.getByTestId('build-task-reason')).toHaveText('its session failed');
+    const detail = page.getByTestId('build-task-detail');
+    await page.locator('details').filter({ has: detail }).locator('summary').click();
+    await expect(detail).toContainText('exited with code 1');
+    await expect(detail).toContainText('boom at start');
+    await expect(page.getByTestId('build-card-detail')).toHaveCount(1);
+  });
+});
+
 test.describe('builds: cancel', () => {
   const slow: TaskFakeScript = () => ({ steps: [{ kind: 'wait', ms: 60_000 }, { kind: 'end', summary: 'Done.' }] });
   test.use({ appOptions: { taskScript: slow } });

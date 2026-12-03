@@ -903,6 +903,12 @@ dialog.dec-dialog {
   white-space: pre;
 }
 
+/* A text kept with its line breaks: a failed round's reason (phase 12, step 42). */
+.keep-lines {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .quote {
   padding-left: var(--s-4);
   border-left: var(--bw-strong) solid var(--line-card);
