@@ -6,6 +6,8 @@ import { SdkChatRunner } from '../../src/chat/sdkChatRunner.js';
 import type { ChatRunnerEvent } from '../../src/chat/types.js';
 import { spawnTracked } from '../../src/creation/processTree.js';
 import { SdkRunner, type QueryFn } from '../../src/creation/sdkRunner.js';
+import { BriefstackError } from '../../src/errors.js';
+import { formatError } from '../../src/i18n/errors.js';
 import { PACKAGE_ROOT } from '../../src/packageRoot.js';
 import { tempDir } from '../helpers.js';
 
@@ -42,6 +44,21 @@ function flooding(options: Options): Query {
         });
       });
       throw new Error(exited ? 'Claude Code process exited with code 3' : BLOCKED);
+    },
+    close: () => undefined,
+  } as unknown as Query;
+}
+
+/** A Claude Code that starts (a short real process), then briefstack's own error: `first` is what the SDK's first step gives or throws. */
+function startedThen(options: Options, first: () => IteratorResult<unknown>): Query {
+  return {
+    [Symbol.asyncIterator]() {
+      return this;
+    },
+    async next() {
+      const child = options.spawnClaudeCodeProcess?.({ command: process.execPath, args: ['-e', "process.stderr.write('noise\\n')"], cwd: PACKAGE_ROOT, env: { ...process.env }, signal: new AbortController().signal }) as SpawnedProcess;
+      await new Promise<void>((resolve) => child.on('exit', () => resolve()));
+      return first();
     },
     close: () => undefined,
   } as unknown as Query;
@@ -105,6 +122,54 @@ describe('a Claude Code that floods stderr and fails (step 43)', { timeout: 60_0
     expect(message).not.toContain(BLOCKED);
     expect(message).toContain('Exit code: 3.');
     expect(message).toContain('FATAL: the last line Claude Code wrote');
+  });
+
+  it('a creation\'s own error, once Claude Code started, is said as it was (review of step 43, M1)', async () => {
+    const projectsDir = path.join(dir, 'projects');
+    await mkdir(projectsDir, { recursive: true });
+    const runner = new SdkRunner({
+      repoDir: PACKAGE_ROOT,
+      pathEnv: { env: { PATH: process.env.PATH ?? '', BRIEFSTACK_HOME: path.join(dir, 'home') }, homedir: path.join(dir, 'user'), pathApi: path, caseInsensitive: process.platform !== 'linux' },
+      locations: async () => ({ projectsDir, libraryDir: path.join(dir, 'library') }),
+      findExecutable: () => process.execPath,
+      tracked: () => spawnTracked(),
+      query: ((params) =>
+        startedThen(params.options as Options, () => {
+          throw new BriefstackError('creation.slashCommandMissing', { command: '/new-project' });
+        })) satisfies QueryFn,
+    });
+    const handle = runner.start({
+      creationId: 'c1',
+      idea: 'A garden planner',
+      profile: { name: 'balanced', sessionModel: 'sonnet', effort: 'medium' },
+      sessionsDir: path.join(dir, 'home', 'sessions'),
+      policy: 'ask',
+      io: {
+        askQuestions: async () => ({ decision: 'cancel' }),
+        requestPermission: async () => 'deny',
+        approveSpec: async () => ({ decision: 'cancel' }),
+        grantDirectory: async () => false,
+        claimFolder: () => ({ ok: true }),
+        folderHeldByOther: () => undefined,
+        emit: () => undefined,
+      },
+    } as never);
+    const outcome = await handle.done;
+    const expected = formatError(new BriefstackError('creation.slashCommandMissing', { command: '/new-project' }), 'en');
+    expect(outcome).toEqual({ kind: 'failed', error: expected });
+  });
+
+  it('the chat\'s refusal of an offered tool, once Claude Code started, is said as it was (review of step 43, M1)', async () => {
+    const events: ChatRunnerEvent[] = [];
+    const runner = new SdkChatRunner({
+      pathEnv: { env: { PATH: process.env.PATH ?? '', BRIEFSTACK_HOME: path.join(dir, 'home') }, homedir: path.join(dir, 'user'), pathApi: path, caseInsensitive: process.platform !== 'linux' },
+      findExecutable: () => process.execPath,
+      tracked: () => spawnTracked(),
+      query: ((params) => startedThen(params.options as Options, () => ({ done: false, value: { type: 'system', subtype: 'init', tools: ['Bash'], session_id: 's1' } }))) satisfies QueryFn,
+    });
+    const session = runner.start({ model: 'haiku', effort: 'low', execute: async () => ({ content: [] }), emit: (event) => events.push(event) });
+    await session.done;
+    expect(events).toContainEqual({ kind: 'error', message: 'The chat session was offered tools it must not have: Bash' });
   });
 
   it('the chat\'s own refusals are said as they were', async () => {

@@ -965,7 +965,11 @@ function Result({ state }: { state: CreationState }) {
       <h2 class="t-2" id="result-title">
         {headline}
       </h2>
-      {state.error !== undefined && <Note tone="danger">{state.error}</Note>}
+      {state.error !== undefined && (
+        <Note tone="danger">
+          <span class="keep-lines">{state.error}</span>
+        </Note>
+      )}
       {outcome === 'completed' && (
         <LoadState loaded={projects}>{() => (project === undefined ? <p>{t.resultNoProject}</p> : <ProjectResult project={project} />)}</LoadState>
       )}

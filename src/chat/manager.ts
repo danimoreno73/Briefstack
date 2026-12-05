@@ -73,6 +73,12 @@ interface Waiting {
 }
 
 const TITLE_LENGTH = 60;
+/**
+ * A notice's detail, at most: a failed Claude Code's reason (step 43) is a
+ * header, the SDK's message (300), and up to 1200 characters of its last
+ * stderr lines, the newest last; 500 cut off exactly those.
+ */
+const NOTICE_DETAIL_MAX = 2400;
 
 export class ChatManager {
   private state: ChatStoreState = { v: 1, threads: [] };
@@ -212,7 +218,7 @@ export class ChatManager {
   }
 
   private notice(notice: ChatNotice, detail?: string): void {
-    this.add({ role: 'notice', notice, ...(detail === undefined ? {} : { detail: hideAbsolutePaths(redactSecretLines(detail)).slice(0, 500) }) });
+    this.add({ role: 'notice', notice, ...(detail === undefined ? {} : { detail: hideAbsolutePaths(redactSecretLines(detail)).slice(0, NOTICE_DETAIL_MAX) }) });
   }
 
   private async saveThread(patch: Partial<ChatThreadRecord>): Promise<void> {

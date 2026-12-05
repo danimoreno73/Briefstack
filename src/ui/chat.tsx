@@ -308,7 +308,7 @@ function Message({ message, answer }: { message: ChatMessage; answer?: ((id: str
         <li class="thread-item" data-role="notice" role="status">
           <Note tone="warn">
             {message.notice === 'resumeFailed' ? t.chatNoticeResumeFailed : t.chatNoticeSessionError}
-            {message.detail !== undefined && ` ${message.detail}`}
+            {message.detail !== undefined && <span class="keep-lines"> {message.detail}</span>}
           </Note>
         </li>
       );

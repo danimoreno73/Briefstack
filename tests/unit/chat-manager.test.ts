@@ -5,7 +5,9 @@ import { FakeChatRunner, parseChatScript, type ChatScript } from '../../src/chat
 import { ChatManager } from '../../src/chat/manager.js';
 import { ChatStore } from '../../src/chat/store.js';
 import type { ChatMessage, ChatRunner, ChatStreamEvent } from '../../src/chat/types.js';
+import { formatError } from '../../src/i18n/errors.js';
 import { addNote } from '../../src/library/index.js';
+import { roundFailedError } from '../../src/tasks/roundFailure.js';
 import { FAKE_KEY, INJECTED, chatWorld, type ChatWorld } from '../chatWorld.js';
 import { useHermeticGit } from '../helpers.js';
 
@@ -284,6 +286,16 @@ describe('ChatManager', () => {
     expect((await c.view()).messages.at(-1)).toMatchObject({ role: 'notice', notice: 'sessionError', detail: 'The model is unavailable at [outside allowed folders].' });
     await c.send('Again');
     await waitFor(async () => (await c.view()).messages.at(-1)?.text === 'Back.');
+  });
+
+  it('a failed Claude Code\'s long reason reaches the page with its last stderr line (step 43)', async () => {
+    const stderr = Array.from({ length: 20 }, (_, i) => `line ${i} ${'y'.repeat(50)}`);
+    const reason = formatError(roundFailedError({ message: 'Claude Code process exited with code 3', init: false, stderr: [...stderr, 'FATAL: the last line'].join('\n'), secrets: [], exit: { code: 3, signal: null } }), 'es');
+    const { chat: c } = await open({ turns: [[{ fail: reason }]] });
+    await c.send('Hi');
+    await idle(c);
+    const detail = (await c.view()).messages.at(-1)?.detail ?? '';
+    expect(detail).toContain('FATAL: the last line');
   });
 
   it('a card left waiting when the server stopped reads as expired after the restart', async () => {
