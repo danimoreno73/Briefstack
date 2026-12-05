@@ -225,7 +225,7 @@ const errors = defineCatalogue<ErrorMessages>({
         p.result === undefined ? '' : `Its last result: ${p.result}`,
         p.stderr === undefined ? '' : `The last lines Claude Code wrote to stderr:\n${p.stderr}`,
         p.scrubOption === true
-          ? 'Claude Code could not start with the credential scrub that reserve-provider rounds ask for (on Linux it needs bubblewrap, which a hardened container cannot run). Install bubblewrap, or set "providerSubprocessScrub": false in config.json to run these rounds without it: the approved commands then see the provider\'s key in their environment.'
+          ? 'Claude Code could not start with the credential scrub that reserve-provider rounds ask for (on Linux it needs bubblewrap, which a hardened container cannot run). On Linux, install bubblewrap where you can; or set "providerSubprocessScrub": false in config.json to run these rounds without it: the approved commands then see the provider\'s key in their environment.'
           : '',
       ]
         .filter((line) => line !== '')
@@ -486,7 +486,7 @@ const errors = defineCatalogue<ErrorMessages>({
         p.result === undefined ? '' : `Su último resultado: ${p.result}`,
         p.stderr === undefined ? '' : `Las últimas líneas que Claude Code escribió en stderr:\n${p.stderr}`,
         p.scrubOption === true
-          ? 'Claude Code no pudo arrancar con la limpieza de credenciales que piden las rondas de proveedor de reserva (en Linux necesita bubblewrap, que un contenedor endurecido no puede ejecutar). Instala bubblewrap, o pon "providerSubprocessScrub": false en config.json para ejecutar estas rondas sin ella: los comandos aprobados verán entonces la clave del proveedor en su entorno.'
+          ? 'Claude Code no pudo arrancar con la limpieza de credenciales que piden las rondas de proveedor de reserva (en Linux necesita bubblewrap, que un contenedor endurecido no puede ejecutar). En Linux, instala bubblewrap donde se pueda; o pon "providerSubprocessScrub": false en config.json para ejecutar estas rondas sin ella: los comandos aprobados verán entonces la clave del proveedor en su entorno.'
           : '',
       ]
         .filter((line) => line !== '')

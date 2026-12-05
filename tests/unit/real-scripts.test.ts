@@ -1347,7 +1347,7 @@ describe('phase 12 real check (check-build-reserve): a build that goes on with a
     expect(script).toContain("{ reserveProviders: [provider], ...(scrub ? {} : { providerSubprocessScrub: false }) }");
     expect(script).toContain("shapes.every((shape) => shape.scrub === (scrub ? '1' : '0'))");
     expect(script).toContain("else if (scrub) verdict('3. the token is not in an approved command\\'s environment (Claude Code\\'s scrub)', envNote.trim() === 'ANTHROPIC_AUTH_TOKEN set: no'");
-    expect(script).toContain('else byConfig(\'3. the token is in an approved command\\\'s environment, by config.json\\\'s "providerSubprocessScrub": false\', envNote.trim());');
+    expect(script).toContain('else byConfig(\'3. whether the token is in an approved command\\\'s environment: not checked, config.json sets "providerSubprocessScrub": false (it may be there)\', envNote.trim());');
     // BY CONFIG is neither a pass nor a failure: it does not touch `ok`.
     const byConfig = script.slice(script.indexOf('const byConfig = '), script.indexOf('};', script.indexOf('const byConfig = ')));
     expect(byConfig).not.toContain('ok');
@@ -1401,7 +1401,7 @@ describe('phase 12 real diagnosis (diagnose-provider-round): one minimal round, 
     expect(script).toContain('requireConfirmation(');
     expect(script).toContain('50 requests a day');
     expect(script).not.toContain('bypassPermissions');
-    expect(script.indexOf('const userConfig = await readConfig(configFilePath(systemPathEnv()));')).toBeLessThan(script.indexOf("await sandbox('diagnose-round')"));
+    expect(script.indexOf('const userConfig = name === undefined ? {} : await readConfig(configFilePath(systemPathEnv()));')).toBeLessThan(script.indexOf("await sandbox('diagnose-round')"));
     expect(script).toContain('reserveProvidersOf(userConfig).find((entry) => entry.name === name)');
     expect(script).not.toMatch(/deepseek|moonshot|kimi|openrouter\.ai/i);
     // The scrub as the user's config.json sets it (step 43): the sandbox's home has none.

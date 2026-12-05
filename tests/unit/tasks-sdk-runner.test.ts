@@ -80,7 +80,7 @@ afterEach(() => cleanup());
 // The user's own credentials, as the server's environment may hold them (built at run time: nothing secret-looking in the repo).
 const USER_TOKEN = ['user', 'token', 'x'.repeat(20)].join('-');
 
-function start(skills: string[] = [], unattended = false, provider?: ReserveProvider, deps: { query?: (options: Options) => Query; tracked?: () => TrackedSpawn } = {}) {
+function start(skills: string[] = [], unattended = false, provider?: ReserveProvider, deps: { query?: (options: Options) => Query; tracked?: () => TrackedSpawn; providerScrub?: () => Promise<boolean> } = {}) {
   const runner = new TaskSdkRunner({
     pathEnv: {
       env: { PATH: 'x', ANTHROPIC_MODEL: 'opus', CLAUDE_CODE_ENTRYPOINT: 'cli', CLAUDE_CODE_SYNC_SKILLS: '1', ANTHROPIC_AUTH_TOKEN: USER_TOKEN, CLAUDE_CODE_OAUTH_TOKEN: USER_TOKEN, HTTPS_PROXY: 'http://proxy.invalid:3128' },
@@ -94,6 +94,7 @@ function start(skills: string[] = [], unattended = false, provider?: ReserveProv
     },
     findExecutable: () => '/bin/claude',
     tracked: deps.tracked ?? noTree,
+    ...(deps.providerScrub === undefined ? {} : { providerScrub: deps.providerScrub }),
   });
   const approvalsDir = path.join(dir, 'home', 'tasks', 'abc123-0f0f', 'approvals');
   const start: TaskRunnerStartOptions = {
@@ -460,9 +461,32 @@ describe('TaskSdkRunner: why a round failed', () => {
 
   it('on Claude, the scrub option changes nothing and is not read', async () => {
     await writeTree(path.join(dir, '.briefstack'), { 'config.json': JSON.stringify({ providerSubprocessScrub: false }) });
-    const { handle } = start([], true);
+    let read = 0;
+    const { handle } = start([], true, undefined, {
+      providerScrub: async () => {
+        read += 1;
+        return false;
+      },
+    });
     await until(() => options !== undefined, 'query');
     expect(options?.env?.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB).toBeUndefined();
+    expect(read).toBe(0);
+    fake.close();
+    await handle.done;
+  });
+
+  it('on a provider, the injected setting is what the round uses', async () => {
+    const { provider } = await providerWithKey();
+    let read = 0;
+    const { handle } = start([], true, provider, {
+      providerScrub: async () => {
+        read += 1;
+        return false;
+      },
+    });
+    await until(() => options !== undefined, 'query');
+    expect(read).toBe(1);
+    expect(options?.env?.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB).toBe('0');
     fake.close();
     await handle.done;
   });

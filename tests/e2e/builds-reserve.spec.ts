@@ -37,6 +37,8 @@ test.describe('a build with a reserve provider', () => {
     await page.getByTestId('build-reserve').selectOption('fake-reserve');
     await expect(page.getByTestId('build-reserve-warning')).toContainText('is billed per use to its key');
     await expect(page.getByTestId('build-reserve-warning')).toContainText('it receives the code, the prompts and the command output');
+    // The scrub is on by default: no warning about it (step 43).
+    await expect(page.getByTestId('build-reserve-scrub-off')).toHaveCount(0);
     await page.getByTestId('build-start').click();
     await page.getByRole('dialog').getByRole('button', { name: 'Start the build' }).click();
     await expect(page.getByTestId('build-state')).toHaveText('Finished', SLOW);

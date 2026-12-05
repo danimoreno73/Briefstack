@@ -131,6 +131,9 @@ describe('the service and its routes', { timeout: 60_000 }, () => {
     for (const bad of [{ buildSlotsCap: 0 }, { buildSlotsCap: 5 }, { buildSlotsCap: 1.5 }, { buildsAutoResume: 'yes' }]) expect((await send('PUT', '/api/settings', bad)).status, JSON.stringify(bad)).toBe(400);
     expect(((await send('PUT', '/api/settings', { buildsAutoResume: true, buildSlotsCap: 2 })).json as { builds: unknown }).builds).toEqual({ autoResume: true, slotsCap: 2 });
     expect(((await send('GET', '/api/settings')).json as { builds: unknown }).builds).toEqual({ autoResume: true, slotsCap: 2 });
+    // Phase 12, step 43: the provider rounds' scrub is config.json's alone, like reserveProviders: the page cannot turn it off.
+    for (const bad of [{ providerSubprocessScrub: false }, { providerSubprocessScrub: true }, { reserveProviders: [] }]) expect((await send('PUT', '/api/settings', bad)).status, JSON.stringify(bad)).toBe(400);
+    expect(JSON.parse(await readFile(path.join(home, 'config.json'), 'utf8'))).not.toHaveProperty('providerSubprocessScrub');
     expect((await send('GET', '/api/codex')).json).toMatchObject({ enabled: true, mode: 'elevated', maxCalls: 3, reason: 'notChecked' });
   });
 

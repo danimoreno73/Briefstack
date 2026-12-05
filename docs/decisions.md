@@ -9068,8 +9068,9 @@ namespaces). **The user will not relax seccomp or AppArmor.**
 
 **Decision:** where the scrub cannot run, provider rounds run without it,
 through an explicit, visible option. Reasons: the agent's commands run as
-the same user and can already read the key file; the key has a spending
-cap of 0; the container's outbound traffic goes only to an allowlist. If
+the same user and can already read the key file; the user's key has a
+spending cap of 0; the container's outbound traffic goes only to an
+allowlist. If
 the agent must one day never see the key, the way is an intermediary that
 adds it (or another user), not bubblewrap: docs/IDEAS.md §12.
 
@@ -9104,7 +9105,9 @@ adds it (or another user), not bubblewrap: docs/IDEAS.md §12.
   machine, which proves little (another version, possibly reworded), and
   no real session ran in this step. Whatever the system, a round that Claude Code refuses to start
   for the scrub now fails with a reason that names the option.
-- Seen in that binary (2.1.337), not in the documentation: with the scrub
+- Seen in that binary (2.1.337, the user's own Claude Code install on this
+  machine, `<home>/.local/bin/claude.exe`, read only), an observation and
+  not the documentation: with the scrub
   set, Claude Code forces permission mode `default` ("Permission mode forced
   to default — CLAUDE_CODE_SUBPROCESS_ENV_SCRUB is set"), which a provider's
   round already uses; and it turns the scrub on by itself under GitHub

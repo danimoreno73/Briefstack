@@ -218,7 +218,7 @@ try {
   if (envNote === undefined) notControlled('3. whether the token is in an approved command\'s environment', 'the card did not run the command (the model), so nothing was written');
   else if (scrub) verdict('3. the token is not in an approved command\'s environment (Claude Code\'s scrub)', envNote.trim() === 'ANTHROPIC_AUTH_TOKEN set: no', envNote.trim());
   // With the scrub off the command sees the key by the user's decision: said, never passed; checks 5 still hold the key to nowhere else.
-  else byConfig('3. the token is in an approved command\'s environment, by config.json\'s "providerSubprocessScrub": false', envNote.trim());
+  else byConfig('3. whether the token is in an approved command\'s environment: not checked, config.json sets "providerSubprocessScrub": false (it may be there)', envNote.trim());
 
   // 4. Tokens.
   verdict('4. tokens were counted for each card', cards.every((card) => (card.task?.claudeTokens?.noCache ?? 0) > 0), cards.map((card) => card.task?.claudeTokens?.noCache ?? 0).join(', '));

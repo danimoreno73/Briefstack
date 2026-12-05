@@ -179,7 +179,8 @@ try {
   const max = maxText === undefined ? VARIANTS.length : Number(maxText);
   if (!Number.isInteger(max) || max < 1 || max > VARIANTS.length) throw new Error(`--max takes a whole number from 1 to ${VARIANTS.length}.`);
   // Read before the sandbox moves BRIEFSTACK_HOME: the user's own config, read only.
-  const userConfig = await readConfig(configFilePath(systemPathEnv()));
+  // Only with --provider: a --claude run alone needs nothing from it.
+  const userConfig = name === undefined ? {} : await readConfig(configFilePath(systemPathEnv()));
   const provider = name === undefined ? undefined : reserveProvidersOf(userConfig).find((entry) => entry.name === name);
   if (name !== undefined && provider === undefined) throw new Error(`No reserve provider "${name}" in your config.json.`);
   // The provider rounds' credential scrub as your config.json sets it (step 43); the sandbox's home has no config.json.

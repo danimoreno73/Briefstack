@@ -339,7 +339,8 @@ seccomp profile and the host's AppArmor) cannot create the namespaces
 bubblewrap needs ("No permissions to create a new namespace"), and relaxing
 seccomp or AppArmor for it would weaken the container more than the scrub
 protects. The documentation ties the namespace to Linux only; on macOS and
-native Windows the scrub needs nothing more.
+native Windows the scrub is expected to need nothing more (not tried: no
+real provider round has run there).
 
 There, turn it off in `config.json`, by hand (the page shows it and never
 writes it):
@@ -361,6 +362,10 @@ writes it):
   outbound allowlist. If the agent must never see the key, the way is an
   intermediary that adds it to the requests (or another user holding it),
   not bubblewrap (docs/IDEAS.md §12).
+- A command of such a round could also write `"providerSubprocessScrub":
+  false` into `config.json` for the rounds after it: the same user can
+  write that file, as it can read the key file. Settings shows the setting
+  as it is at each load.
 - `scripts/real/check-build-reserve.ts` follows the option: with it off,
   its check 3 reports the key in the approved command's environment as
   `BY CONFIG`, neither a pass nor a failure, and the other key checks (no
