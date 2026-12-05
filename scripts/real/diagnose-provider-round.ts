@@ -24,6 +24,11 @@
 // Without `--provider`, only that round runs. `--max <n>` caps the provider
 // rounds (default: all nine).
 //
+// The provider rounds ask for Claude Code's credential scrub as your
+// config.json's `providerSubprocessScrub` says (on unless it is false; step
+// 43): on Linux the scrub needs bubblewrap, and a round that cannot start
+// for it says so and names the option.
+//
 // Spends: up to nine short rounds on the provider, each one request or a
 // few (OpenRouter's free models allow 50 requests a day), and with
 // `--claude` one short round of your plan. The key is read by this script
@@ -32,7 +37,7 @@
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { query as sdkQuery, type Options, type Query, type SDKMessage, type SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
-import { configFilePath, readConfig, reserveProvidersOf, systemPathEnv } from '../../src/config/index.js';
+import { configFilePath, providerScrubOf, readConfig, reserveProvidersOf, systemPathEnv } from '../../src/config/index.js';
 import type { QueryFn } from '../../src/creation/sdkRunner.js';
 import type { ReserveProvider } from '../../src/providers/config.js';
 import { readProviderKey } from '../../src/providers/env.js';
@@ -56,7 +61,7 @@ function option(name: string): string | undefined {
 const PROMPT = 'Reply with exactly one word: hello. Do not use any tool.';
 /** How long one round may take before it is stopped. */
 const ROUND_MS = 3 * 60_000;
-/** What the command that works by hand did not have, and the round does not need (the scrub of credentials stays on). */
+/** What the command that works by hand did not have, and the round does not need (the scrub of credentials stays as config.json sets it). */
 const EXTRA_ENV = ['CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'CLAUDE_CODE_DISABLE_BUNDLED_SKILLS', 'CLAUDE_CODE_DISABLE_CRON', 'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS', 'CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_SUBAGENT_MODEL'];
 
 interface Variant {
@@ -174,10 +179,16 @@ try {
   const max = maxText === undefined ? VARIANTS.length : Number(maxText);
   if (!Number.isInteger(max) || max < 1 || max > VARIANTS.length) throw new Error(`--max takes a whole number from 1 to ${VARIANTS.length}.`);
   // Read before the sandbox moves BRIEFSTACK_HOME: the user's own config, read only.
-  const provider = name === undefined ? undefined : reserveProvidersOf(await readConfig(configFilePath(systemPathEnv()))).find((entry) => entry.name === name);
+  const userConfig = await readConfig(configFilePath(systemPathEnv()));
+  const provider = name === undefined ? undefined : reserveProvidersOf(userConfig).find((entry) => entry.name === name);
   if (name !== undefined && provider === undefined) throw new Error(`No reserve provider "${name}" in your config.json.`);
+  // The provider rounds' credential scrub as your config.json sets it (step 43); the sandbox's home has no config.json.
+  const scrub = providerScrubOf(userConfig);
   const secrets = provider === undefined ? [] : [await readProviderKey(provider)];
-  if (provider !== undefined) console.log(`Provider ${provider.name}: ${provider.baseUrl}, model ${provider.model}${provider.smallModel === undefined ? '' : `, small model ${provider.smallModel}`}, its file ${provider.keyFile}: read, and its content never printed.`);
+  if (provider !== undefined) {
+    console.log(`Provider ${provider.name}: ${provider.baseUrl}, model ${provider.model}${provider.smallModel === undefined ? '' : `, small model ${provider.smallModel}`}, its file ${provider.keyFile}: read, and its content never printed.`);
+    console.log(scrub ? 'Subprocess scrub: on (config.json\'s providerSubprocessScrub absent or true; on Linux it needs bubblewrap).' : 'Subprocess scrub: OFF (config.json sets "providerSubprocessScrub": false; every command these rounds ask for is denied anyway).');
+  }
 
   const box = await sandbox('diagnose-round');
   check.add(() => box.cleanup());
@@ -219,7 +230,7 @@ try {
     const id = `diag${String(n).padStart(2, '0')}-0000`;
     const taskDir = path.join(box.home, 'tasks', id);
     await mkdir(path.join(taskDir, 'approvals'), { recursive: true });
-    const runner = new TaskSdkRunner({ pathEnv, lang: 'en', query });
+    const runner = new TaskSdkRunner({ pathEnv, lang: 'en', query, providerScrub: async () => scrub });
     let finish = (): void => undefined;
     const handle = runner.start({
       taskId: id,

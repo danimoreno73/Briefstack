@@ -1301,7 +1301,8 @@ describe('phase 12 real check (check-build-reserve): a build that goes on with a
     expect(script).not.toContain('buildUsageReader');
     expect(script).not.toContain('usageGate(');
     // The provider comes from the user's config.json, read before the sandbox, and goes into the temp home's.
-    expect(script.indexOf('reserveProvidersOf(await readConfig(configFilePath(systemPathEnv())))')).toBeLessThan(script.indexOf("await sandbox('build-reserve')"));
+    expect(script.indexOf('const userConfig = await readConfig(configFilePath(systemPathEnv()));')).toBeLessThan(script.indexOf("await sandbox('build-reserve')"));
+    expect(script).toContain('reserveProvidersOf(userConfig).find((entry) => entry.name === name)');
     expect(script).toContain("reserve: provider.name, confirm: true");
     // Every wait has a deadline.
     expect(script.match(/await waitBuild\(web, id, .+?, \d+ \* 60_000/g)?.length).toBe(2);
@@ -1337,6 +1338,22 @@ describe('phase 12 real check (check-build-reserve): a build that goes on with a
     expect(script).toMatch(/if \(process\.argv\.includes\('--keep'\)\) \{[\s\S]+?\} else check\.add\(\(\) => box\.cleanup\(\)\);/);
     expect(script).toContain('not the key; remove it by hand when done');
     expect(printing(script, ['key'])).toEqual([]);
+  });
+
+  // Phase 12, step 43.
+  it('takes the scrub from the user\'s config.json into the sandbox\'s, checks it as asked, and with it off reports the command\'s key BY CONFIG, never as a pass', async () => {
+    const script = await read();
+    expect(script).toContain('const scrub = providerScrubOf(userConfig);');
+    expect(script).toContain("{ reserveProviders: [provider], ...(scrub ? {} : { providerSubprocessScrub: false }) }");
+    expect(script).toContain("shapes.every((shape) => shape.scrub === (scrub ? '1' : '0'))");
+    expect(script).toContain("else if (scrub) verdict('3. the token is not in an approved command\\'s environment (Claude Code\\'s scrub)', envNote.trim() === 'ANTHROPIC_AUTH_TOKEN set: no'");
+    expect(script).toContain('else byConfig(\'3. the token is in an approved command\\\'s environment, by config.json\\\'s "providerSubprocessScrub": false\', envNote.trim());');
+    // BY CONFIG is neither a pass nor a failure: it does not touch `ok`.
+    const byConfig = script.slice(script.indexOf('const byConfig = '), script.indexOf('};', script.indexOf('const byConfig = ')));
+    expect(byConfig).not.toContain('ok');
+    // The other key checks stay whatever the scrub: no answer, no line, no file holds it.
+    expect(script).toContain("verdict('5. the key is in no API answer'");
+    expect(script).toContain("verdict('5. the key is in no line the server printed'");
   });
 
   it('its command is a valid item of a build\'s list, and its script writes yes or no, never the value', async () => {
@@ -1384,10 +1401,12 @@ describe('phase 12 real diagnosis (diagnose-provider-round): one minimal round, 
     expect(script).toContain('requireConfirmation(');
     expect(script).toContain('50 requests a day');
     expect(script).not.toContain('bypassPermissions');
-    expect(script.indexOf('reserveProvidersOf(await readConfig(configFilePath(systemPathEnv())))')).toBeLessThan(script.indexOf("await sandbox('diagnose-round')"));
-    expect(script).toContain('.find((entry) => entry.name === name)');
+    expect(script.indexOf('const userConfig = await readConfig(configFilePath(systemPathEnv()));')).toBeLessThan(script.indexOf("await sandbox('diagnose-round')"));
+    expect(script).toContain('reserveProvidersOf(userConfig).find((entry) => entry.name === name)');
     expect(script).not.toMatch(/deepseek|moonshot|kimi|openrouter\.ai/i);
-    expect(script).toContain('new TaskSdkRunner({ pathEnv, lang: \'en\', query })');
+    // The scrub as the user's config.json sets it (step 43): the sandbox's home has none.
+    expect(script).toContain('const scrub = providerScrubOf(userConfig);');
+    expect(script).toContain('new TaskSdkRunner({ pathEnv, lang: \'en\', query, providerScrub: async () => scrub })');
     // A build's round: unattended, every command or request denied, its first turn ends it, and a deadline stops it.
     expect(script).toContain('unattended: true,');
     expect(script).toContain("new TaskApprovals(path.join(taskDir, 'approvals'), async () => 'deny')");

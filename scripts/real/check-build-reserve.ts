@@ -17,9 +17,12 @@
 //      as Claude Code reports it, permission mode `default`), and are applied;
 //   3. the round's environment: the provider's base URL, no Anthropic
 //      credential of yours, ANTHROPIC_API_KEY set and empty, the subprocess
-//      scrub on; a card runs an approved
+//      scrub as your config.json's `providerSubprocessScrub` asks (on, `1`,
+//      unless it is false: then `0`); a card runs an approved
 //      command that writes whether ANTHROPIC_AUTH_TOKEN is set in its own
-//      environment (yes or no, never the value);
+//      environment (yes or no, never the value): with the scrub on it must
+//      say no; with it off it is reported as BY CONFIG, neither a pass nor a
+//      failure (phase 12, step 43);
 //   4. tokens were counted for each card (the SDK's count);
 //   5. the key is in no API answer, no line the server printed, and no file
 //      of the temp home or the project;
@@ -41,7 +44,7 @@ import path from 'node:path';
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import { FakeBuildPlanner } from '../../src/builds/planner.js';
 import type { UsageReading } from '../../src/builds/usage.js';
-import { configFilePath, readConfig, reserveProvidersOf, systemPathEnv, updateConfig } from '../../src/config/index.js';
+import { configFilePath, providerScrubOf, readConfig, reserveProvidersOf, systemPathEnv, updateConfig } from '../../src/config/index.js';
 import type { QueryFn } from '../../src/creation/sdkRunner.js';
 import { readProviderKey } from '../../src/providers/env.js';
 import { report, requireConfirmation, sandbox, startCheck } from './common.js';
@@ -91,7 +94,12 @@ const forced = (): UsageReading => ({ kind: 'ok', fiveHour: 99, sevenDay: 10, fi
 
 const check = startCheck();
 let ok = true;
-const table: { name: string; verdict: 'PASS' | 'FAIL' | 'NOT CONTROLLED'; detail: string }[] = [];
+const table: { name: string; verdict: 'PASS' | 'FAIL' | 'NOT CONTROLLED' | 'BY CONFIG'; detail: string }[] = [];
+/** What config.json decided instead of a check (phase 12, step 43): reported, neither passed nor failed. */
+const byConfig = (name: string, detail: string): void => {
+  table.push({ name, verdict: 'BY CONFIG', detail });
+  console.log(`BY CONFIG: ${name}: ${detail}`);
+};
 const verdict = (name: string, passed: boolean, detail: string): void => {
   table.push({ name, verdict: passed ? 'PASS' : 'FAIL', detail });
   ok = report(name, passed, detail) && ok;
@@ -119,11 +127,19 @@ try {
   const name = option('--provider');
   if (name === undefined) throw new Error('Give --provider <name>, one of reserveProviders in your config.json.');
   // Read before the sandbox moves BRIEFSTACK_HOME: the user's own config, read only.
-  const provider = reserveProvidersOf(await readConfig(configFilePath(systemPathEnv()))).find((entry) => entry.name === name);
+  const userConfig = await readConfig(configFilePath(systemPathEnv()));
+  const provider = reserveProvidersOf(userConfig).find((entry) => entry.name === name);
   if (provider === undefined) throw new Error(`No reserve provider "${name}" in your config.json.`);
+  // The provider rounds' credential scrub (step 43), as your config.json sets it: the sandbox's config gets the same.
+  const scrub = providerScrubOf(userConfig);
   const key = await readProviderKey(provider);
   const smallModel = provider.smallModel === undefined ? '' : `, small model ${provider.smallModel}`;
   console.log(`Provider ${provider.name}: ${provider.baseUrl}, model ${provider.model}${smallModel}, its file ${provider.keyFile}: read, and its content never printed.`);
+  console.log(
+    scrub
+      ? 'Subprocess scrub: on (config.json\'s providerSubprocessScrub absent or true). On Linux Claude Code needs bubblewrap for it.'
+      : 'Subprocess scrub: OFF (config.json sets "providerSubprocessScrub": false): the approved command of card 1 will see the key in its environment, by that decision.',
+  );
 
   const box = await sandbox('build-reserve');
   if (process.argv.includes('--keep')) {
@@ -152,7 +168,7 @@ try {
     return tapped(params);
   };
   const web = await startWeb(check, box, tap, { buildPlanner: new FakeBuildPlanner({ tasks: BOARD as never, commands: [COMMAND], checks: [] }), buildUsage: async () => forced() }, query);
-  await updateConfig(path.join(box.home, 'config.json'), { reserveProviders: [provider] });
+  await updateConfig(path.join(box.home, 'config.json'), { reserveProviders: [provider], ...(scrub ? {} : { providerSubprocessScrub: false }) });
   const project = await sampleProject(box, 'notes', { 'docs/BRIEF.md': BRIEF, 'scripts/env-check.js': ENV_CHECK, 'notes/.keep': '' });
   const g = (args: string[]) => git(project.dir, args, project.emptyHooks).then((out) => out.trim());
 
@@ -193,12 +209,16 @@ try {
   if (tap.inits.length === 0) notControlled('2. the model Claude Code reported', 'no init message was seen');
 
   // 3. The round's environment.
-  verdict('3. no Anthropic credential of yours in a provider round, and the subprocess scrub on', shapes.every((shape) => shape.userCredentials.length === 0 && shape.scrub === '1'), JSON.stringify(shapes.map((shape) => [shape.userCredentials, shape.scrub])));
+  verdict('3. no Anthropic credential of yours in a provider round', shapes.length > 0 && shapes.every((shape) => shape.userCredentials.length === 0), JSON.stringify(shapes.map((shape) => shape.userCredentials)));
+  // The scrub as config.json asks: 1 when on, 0 (not absent) when turned off (step 43).
+  verdict(`3. the subprocess scrub as config.json asks (${scrub ? 'on: 1' : 'off: 0'})`, shapes.length > 0 && shapes.every((shape) => shape.scrub === (scrub ? '1' : '0')), JSON.stringify(shapes.map((shape) => shape.scrub ?? null)));
   verdict('3. ANTHROPIC_API_KEY is set and empty in a provider round', shapes.length > 0 && shapes.every((shape) => shape.emptyApiKey), shapes.map((shape) => (shape.emptyApiKey ? 'empty' : 'not empty or absent')).join(', '));
   const envNote = await g(['show', `refs/heads/${done.branch}:notes/env.txt`]).catch(() => undefined);
   console.log(`   notes/env.txt on the build's branch: ${JSON.stringify(envNote ?? null)}`);
-  if (envNote === undefined) notControlled('3. the token is not in an approved command\'s environment', 'the card did not run the command (the model), so nothing was written');
-  else verdict('3. the token is not in an approved command\'s environment (Claude Code\'s scrub)', envNote.trim() === 'ANTHROPIC_AUTH_TOKEN set: no', envNote.trim());
+  if (envNote === undefined) notControlled('3. whether the token is in an approved command\'s environment', 'the card did not run the command (the model), so nothing was written');
+  else if (scrub) verdict('3. the token is not in an approved command\'s environment (Claude Code\'s scrub)', envNote.trim() === 'ANTHROPIC_AUTH_TOKEN set: no', envNote.trim());
+  // With the scrub off the command sees the key by the user's decision: said, never passed; checks 5 still hold the key to nowhere else.
+  else byConfig('3. the token is in an approved command\'s environment, by config.json\'s "providerSubprocessScrub": false', envNote.trim());
 
   // 4. Tokens.
   verdict('4. tokens were counted for each card', cards.every((card) => (card.task?.claudeTokens?.noCache ?? 0) > 0), cards.map((card) => card.task?.claudeTokens?.noCache ?? 0).join(', '));
