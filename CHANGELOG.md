@@ -91,6 +91,9 @@ in `config.json` (server.md §7: its approved commands then see the key).
   provider's key in their environment, and Settings and the build's start
   page say so. With the scrub on, a round it keeps from starting says how
   to turn it off ([docs/server.md](docs/server.md), §7).
+- **Creations and the chat read Claude Code's stderr**, as task rounds do:
+  a Claude Code that wrote much there could block them, and their failures
+  now say the exit code and its last lines (redacted).
 - A build already cancelled is no longer shown as still cancelling for the
   moment its cancel's mark is cleared.
 - `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` now reaches briefstack's

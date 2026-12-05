@@ -9133,3 +9133,30 @@ adds it (or another user), not bubblewrap: docs/IDEAS.md §12.
   PASS nor FAIL) and checks 5 still require the key in no answer, line or
   file. `diagnose-provider-round.ts` runs its rounds with the user's
   setting and prints it.
+
+### Creations and the chat read Claude Code's stderr (step 43, part B)
+
+Step 42 found that the creation and the chat start Claude Code through the
+same `spawnTracked` as a task round and, like it before that step, never
+read its stderr: the SDK reads it only from a process it spawned itself
+(decisions above, "What a failed round now keeps"). A Claude Code that
+wrote more to stderr than the pipe holds would block for ever, and their
+failures said only "Claude Code process exited with code N".
+
+- `ClaudeProcessWatch` (`src/creation/processWatch.ts`) reads stderr into
+  the same bounded tail as a task round (`StderrTail`) and notes the exit;
+  the task runner now uses it too, unchanged in behaviour. Reading drains
+  the pipe; nothing else about the process, its options, permissions or
+  hooks changes.
+- When a creation's or a chat's Claude Code process fails, the error is
+  the task round's reason (the SDK's message, the exit code, whether the
+  session started, up to 20 last lines of stderr, redacted). briefstack's
+  own errors (no `claude`, a refused tool list, a guard's refusal) and
+  anything before Claude Code started are said as before. The chat's reason
+  is in the user's language (the runner now takes `lang`).
+- Test: a real process writes 2 MB to stderr and exits 3; without the read
+  it never exits and the fake SDK gives up after 15 s (both tests failed so
+  before the change), with it the creation's failure and the chat's error
+  carry "Exit code: 3." and its last line.
+- Not done: the improvement runner and its safety review spawn Claude Code
+  the same way and do not read stderr either (docs/IDEAS.md §12).

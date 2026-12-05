@@ -1340,3 +1340,10 @@ Tailscale, with reserve providers) leaves open. The plan is
   key to each request (the round gets its address and a dummy token), or a
   key file and intermediary owned by another user; not bubblewrap, which
   needs the container's seccomp and AppArmor relaxed. Step 43.
+- **Improvements do not read Claude Code's stderr.** The improvement runner
+  (`src/improve/sdkRunner.ts`) and its safety review (`safetyReview.ts`)
+  spawn Claude Code through `spawnTracked` and never read its stderr, as
+  creations, the chat and task rounds did before steps 42 and 43: a
+  Claude Code that writes much there would block, and their failures do
+  not say why. `ClaudeProcessWatch` fits them as it fits the others. Step
+  43 (out of its scope).
