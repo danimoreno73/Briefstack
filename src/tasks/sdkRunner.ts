@@ -1,4 +1,4 @@
-import { query as sdkQuery, type CanUseTool, type HookCallback, type Options, type PermissionResult, type Query, type SDKMessage, type SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
+import { query as sdkQuery, type CanUseTool, type HookCallback, type Options, type PermissionResult, type Query, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { configFilePath, providerScrubOf, readConfig, resolveHome, type PathEnv } from '../config/index.js';
 import { findClaudeExecutable } from '../creation/claudeBinary.js';
@@ -17,7 +17,8 @@ import { claudeUsageOf, closeTaskSession, codexDelegateFor, openTaskSession, tas
 import { taskFlagSettings, taskTools, TASK_ENV } from './session.js';
 import { isAnthropicCredential, providerEnvironment, readProviderKey, scrubBlockedStart } from '../providers/env.js';
 import { describeCommand, TaskApprovals, TASK_HOOK_TIMEOUT_S } from './shell.js';
-import { resultError, roundFailedError, StderrTail } from './roundFailure.js';
+import { resultError, roundFailedError } from './roundFailure.js';
+import { ClaudeProcessWatch } from '../creation/processWatch.js';
 
 /**
  * The real task runner (BRIEF-phase-7 §3.2): one round of a task as an
@@ -46,8 +47,6 @@ const askInputSchema = z.object({ questions: z.array(questionSchema).min(1).max(
 const CANCELLED_MESSAGE = 'The user cancelled this task. Stop now.';
 const MAX_SUMMARY = 4000;
 const IDLE_AFTER_RESULT_MS = 15 * 60_000;
-/** After the SDK reports a failure, how long the last lines of stderr may take to arrive. */
-const STDERR_SETTLE_MS = 1000;
 
 export interface TaskSdkRunnerDeps {
   pathEnv: PathEnv;
@@ -131,9 +130,8 @@ class TaskSdkRun {
   private initSeen = false;
   private succeeded = false;
   private lastResultError: string | undefined;
-  private readonly stderr = new StderrTail();
-  private exit: { code: number | null; signal: string | null } | undefined;
-  private stderrClosed: Promise<void> = Promise.resolve();
+  /** Claude Code's stderr and exit (steps 42 and 43): the SDK reads neither from a process it did not spawn. */
+  private readonly process = new ClaudeProcessWatch();
   /** The provider's key, once read: taken out of every reason. */
   private secrets: string[] = [];
   /** On a reserve provider's round, whether it asked for the scrub (step 43); `undefined` on Claude. */
@@ -239,7 +237,7 @@ class TaskSdkRun {
         hooks,
         canUseTool: (toolName, input, extra) => this.canUseTool(toolName, input, extra.toolUseID, extra.agentID),
         abortController: this.abort,
-        spawn: (spawnOptions) => this.watch(this.tracked.spawn(spawnOptions)),
+        spawn: (spawnOptions) => this.process.watch(this.tracked.spawn(spawnOptions)),
         mcpServers: this.codex === undefined || this.options.codex === undefined ? {} : { [TASK_TOOLS_SERVER_NAME]: createTaskToolsServer(this.codex, this.options.codex) },
       });
       this.input.push({ type: 'user', message: { role: 'user', content: this.options.prompt }, parent_tool_use_id: null });
@@ -263,7 +261,7 @@ class TaskSdkRun {
       this.options.io.emit({ kind: 'status', status: 'error' });
       // briefstack's own errors (no `claude`, an unreadable key) came before any process: their text says it all.
       if (isBriefstackError(error)) return { kind: 'failed', error: this.text(error) };
-      await Promise.race([this.stderrClosed, new Promise((resolve) => setTimeout(resolve, STDERR_SETTLE_MS).unref())]);
+      await this.process.settled();
       const reason = this.reason({ message: error instanceof Error ? error.message : String(error), ...(this.lastResultError === undefined ? {} : { result: this.lastResultError }) });
       return { kind: 'failed', error: this.text(reason) };
     } finally {
@@ -279,36 +277,15 @@ class TaskSdkRun {
     }
   }
 
-  /**
-   * Keeps the end of what Claude Code writes to stderr and how it exited (phase 12, step 42). The SDK reads stderr
-   * only from a process it spawned itself; reading it here also keeps the pipe from filling up.
-   */
-  private watch(child: SpawnedProcess): SpawnedProcess {
-    const streams = child as unknown as { stderr?: NodeJS.ReadableStream | null; once?: (event: 'close', listener: () => void) => void };
-    const stderr = streams.stderr;
-    if (stderr !== undefined && stderr !== null) {
-      stderr.on('data', (chunk: Buffer | string) => this.stderr.push(chunk));
-      stderr.on('error', () => undefined);
-      this.stderrClosed = new Promise((resolve) => {
-        stderr.once('end', () => resolve());
-        stderr.once('close', () => resolve());
-      });
-    }
-    child.on('exit', (code, signal) => {
-      this.exit = { code, signal };
-    });
-    return child;
-  }
-
   /** Why the round failed; on a provider with the scrub on, it names the option when the scrub is what stopped Claude Code (step 43). */
   private reason(params: { message?: string; result?: string }) {
-    const stderr = this.stderr.value();
+    const stderr = this.process.stderr.value();
     return roundFailedError({
       ...params,
       init: this.initSeen,
       stderr,
       secrets: this.secrets,
-      ...(this.exit === undefined ? {} : { exit: this.exit }),
+      ...(this.process.exit === undefined ? {} : { exit: this.process.exit }),
       ...(this.scrub === true && !this.initSeen && scrubBlockedStart(stderr) ? { scrubOption: true } : {}),
     });
   }

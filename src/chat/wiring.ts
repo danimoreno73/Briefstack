@@ -44,7 +44,7 @@ export async function activeChatProfile(pathEnv: PathEnv): Promise<{ model: stri
 export async function createWebChat(options: WebChatOptions): Promise<ChatManager> {
   const { pathEnv } = options;
   const repoDir = options.repoDir ?? PACKAGE_ROOT;
-  const runner = options.runner ?? new SdkChatRunner({ pathEnv });
+  const runner = options.runner ?? new SdkChatRunner({ pathEnv, ...(options.lang === undefined ? {} : { lang: options.lang }) });
   const planUsage = options.planUsage ?? (options.runner === undefined ? planUsageReader({ pathEnv, repoDir }) : undefined);
   return ChatManager.open({
     store: new ChatStore(path.join(resolveHome(pathEnv), 'chat')),

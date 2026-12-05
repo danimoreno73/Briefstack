@@ -3,7 +3,11 @@ import { resolveHome, type PathEnv } from '../config/index.js';
 import { findClaudeExecutable } from '../creation/claudeBinary.js';
 import { killProcessTree, spawnTracked, type TrackedSpawn } from '../creation/processTree.js';
 import { cleanEnvironment, type QueryFn } from '../creation/sdkRunner.js';
+import { ClaudeProcessWatch } from '../creation/processWatch.js';
 import { filterKnownSdkWarnings } from '../creation/sdkWarnings.js';
+import { formatError } from '../i18n/errors.js';
+import type { Lang } from '../i18n/index.js';
+import { roundFailedError } from '../tasks/roundFailure.js';
 import { CHAT_SERVER_NAME, CHAT_TOOL_IDS, CHAT_TOOL_TIMEOUT_MS } from './toolNames.js';
 import { CHAT_TOOLS } from './tools.js';
 import type { ChatRunner, ChatRunnerStart, ChatSession } from './types.js';
@@ -36,6 +40,8 @@ export interface SdkChatRunnerDeps {
   query?: QueryFn;
   findExecutable?: () => string | undefined;
   tracked?: () => TrackedSpawn;
+  /** The language of a failed session's reason (step 43); English by default. */
+  lang?: Lang;
 }
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
@@ -136,6 +142,8 @@ export class SdkChatRunner implements ChatRunner {
     const input = new InputQueue();
     const abort = new AbortController();
     const tracked = (this.deps.tracked ?? (() => spawnTracked((pid) => killProcessTree(pid))))();
+    // Claude Code's stderr and exit (phase 12, step 43): a full pipe would block it, and its errors would not say why.
+    const watch = new ClaudeProcessWatch();
     let stopped = false;
     let q: ReturnType<QueryFn> | undefined;
 
@@ -153,9 +161,11 @@ export class SdkChatRunner implements ChatRunner {
 
     const run = async (): Promise<void> => {
       let initSeen = false;
+      /** An error the runner raised itself, said as it is (not Claude Code's process failing). */
+      let own: Error | undefined;
       try {
         const executable = (this.deps.findExecutable ?? (() => findClaudeExecutable({ env: pathEnv.env, platform: process.platform, homedir: pathEnv.homedir })))();
-        if (executable === undefined) throw new Error('Claude Code was not found.');
+        if (executable === undefined) throw (own = new Error('Claude Code was not found.'));
         const home = resolveHome(pathEnv);
         const { env } = cleanEnvironment(pathEnv.env, home);
         filterKnownSdkWarnings();
@@ -170,7 +180,7 @@ export class SdkChatRunner implements ChatRunner {
             resume: options.resume,
             mcpServer: server,
             abortController: abort,
-            spawn: (spawnOptions) => tracked.spawn(spawnOptions),
+            spawn: (spawnOptions) => watch.watch(tracked.spawn(spawnOptions)),
           }),
         });
         for await (const message of q) {
@@ -178,7 +188,7 @@ export class SdkChatRunner implements ChatRunner {
           if (message.type === 'system' && message.subtype === 'init') {
             // The closed tool list must hold: anything but our own tools ends the session.
             const extra = (message.tools ?? []).filter((name) => !CHAT_TOOL_IDS.includes(name));
-            if (extra.length > 0) throw new Error(`The chat session was offered tools it must not have: ${extra.join(', ')}`);
+            if (extra.length > 0) throw (own = new Error(`The chat session was offered tools it must not have: ${extra.join(', ')}`));
             initSeen = true;
             options.emit({ kind: 'session', sessionId: message.session_id });
           } else if (message.type === 'assistant') {
@@ -192,7 +202,13 @@ export class SdkChatRunner implements ChatRunner {
       } catch (error) {
         if (stopped) return;
         if (options.resume !== undefined && !initSeen) options.emit({ kind: 'resumeFailed' });
-        else options.emit({ kind: 'error', message: error instanceof Error ? error.message : String(error) });
+        else if (error === own || !watch.started) options.emit({ kind: 'error', message: error instanceof Error ? error.message : String(error) });
+        else {
+          // Claude Code's process failed: its exit code and the last lines of its stderr, redacted.
+          await watch.settled();
+          const reason = roundFailedError({ message: error instanceof Error ? error.message : String(error), init: initSeen, stderr: watch.stderr.value(), secrets: [], ...(watch.exit === undefined ? {} : { exit: watch.exit }) });
+          options.emit({ kind: 'error', message: formatError(reason, this.deps.lang ?? 'en') });
+        }
       } finally {
         input.close();
         await tracked.killTree().catch(() => undefined);

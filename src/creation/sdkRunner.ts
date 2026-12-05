@@ -21,6 +21,8 @@ import { findClaudeExecutable } from './claudeBinary.js';
 import { FLOW_BUILTIN_TOOLS, callerOf, guardHook, insideAny, parseBriefstackCommand, specLibrarySkillNames, type GuardContext } from './guard.js';
 import { folderClaimHook } from './folderClaims.js';
 import { killProcessTree, spawnTracked, type TrackedSpawn } from './processTree.js';
+import { ClaudeProcessWatch } from './processWatch.js';
+import { roundFailedError } from '../tasks/roundFailure.js';
 import { processStartTime, removeRun, runDirOf, runsDirOf, writeRunRecord, type RunRecord, type StartTimeReader } from './runFiles.js';
 import { GUARD_RULES_FILE, guardCommandSettings, writeGuardRulesSync } from './guardCommand.js';
 import { SHADOWED_WEB_TOOLS, filterKnownSdkWarnings } from './sdkWarnings.js';
@@ -333,6 +335,8 @@ class SdkRun {
   private readonly input = new InputQueue();
   private readonly abort = new AbortController();
   private readonly tracked: TrackedSpawn;
+  /** Claude Code's stderr and exit (phase 12, step 43). */
+  private readonly process = new ClaudeProcessWatch();
   private query: Query | undefined;
   private idleTimer: NodeJS.Timeout | undefined;
   private resolveSession!: (id: string) => void;
@@ -516,7 +520,8 @@ class SdkRun {
         abortController: this.abort,
         settings: guardCommandSettings(this.rulesFile),
         spawn: (spawnOptions) => {
-          const child = this.tracked.spawn(spawnOptions);
+          // Its stderr read (phase 12, step 43): a full pipe would block Claude Code, and its errors would not say why.
+          const child = this.process.watch(this.tracked.spawn(spawnOptions));
           const { pid } = child as { pid?: number };
           if (pid !== undefined) this.recordRun(pid);
           return child;
@@ -544,13 +549,30 @@ class SdkRun {
       this.rejectSession(error);
       if (this.stopped && error !== this.failure) return { kind: 'stopped' };
       this.io.emit({ kind: 'status', status: 'error' });
-      return { kind: 'failed', error: this.text(error) };
+      return { kind: 'failed', error: this.text(await this.processFailure(error)) };
     } finally {
       await this.tracked.killTree().catch(() => undefined);
       // The tree is gone: nothing is left for the next start to clean up.
       await this.runWrites;
       if (this.rulesWritten || this.runRecord !== undefined) await removeRun(this.runsDir, this.options.creationId).catch(() => undefined);
     }
+  }
+
+  /**
+   * An error from Claude Code's process (the SDK's "exited with code N"), with the exit code, whether the session
+   * started and the last lines of its stderr, redacted (phase 12, step 43). briefstack's own errors, and anything
+   * before Claude Code started, stay as they were.
+   */
+  private async processFailure(error: unknown): Promise<unknown> {
+    if (isBriefstackError(error) || !this.process.started) return error;
+    await this.process.settled();
+    return roundFailedError({
+      message: error instanceof Error ? error.message : String(error),
+      init: this.initSeen,
+      stderr: this.process.stderr.value(),
+      secrets: [],
+      ...(this.process.exit === undefined ? {} : { exit: this.process.exit }),
+    });
   }
 
   private get rulesFile(): string {
