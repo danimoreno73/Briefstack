@@ -1,4 +1,4 @@
-import { configFilePath, readConfig, reserveProvidersOf, type PathEnv } from '../config/index.js';
+import { configFilePath, providerScrubOf, readConfig, reserveProvidersOf, type PathEnv } from '../config/index.js';
 import { BriefstackError } from '../errors.js';
 import { checkProvider, type ProviderCheck, type ProviderCheckDeps } from '../providers/check.js';
 import { providerView } from '../providers/config.js';
@@ -19,8 +19,13 @@ export function providerRoutes(context: { pathEnv: PathEnv; check?: ProviderChec
     [
       'GET /api/providers',
       async (_req, res) => {
-        const list = await providers();
-        sendJson(res, 200, { providers: list.map((provider) => ({ ...providerView(provider), ...(checks.has(provider.name) ? { check: checks.get(provider.name) } : {}) })) });
+        const config = await readConfig(configFilePath(context.pathEnv));
+        const list = reserveProvidersOf(config);
+        sendJson(res, 200, {
+          providers: list.map((provider) => ({ ...providerView(provider), ...(checks.has(provider.name) ? { check: checks.get(provider.name) } : {}) })),
+          // Whether provider rounds scrub credentials from their commands (step 43): off, the page warns.
+          subprocessScrub: providerScrubOf(config),
+        });
       },
     ],
     [

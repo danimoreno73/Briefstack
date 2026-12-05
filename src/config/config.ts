@@ -59,6 +59,13 @@ export interface BriefstackConfig {
   implementMaxToolCalls?: number;
   /** Reserve providers a build may go on with at the usage threshold (phase 12); written by hand, never by the page. */
   reserveProviders?: ReserveProvider[];
+  /**
+   * Whether a reserve provider's round asks Claude Code to scrub credentials from the environment of the commands it
+   * starts (phase 12, step 43); absent means on. Off, the approved commands see the provider's key in their
+   * environment: for a machine where the scrub cannot run (on Linux it needs bubblewrap). Written by hand, never by
+   * the page, which shows it.
+   */
+  providerSubprocessScrub?: boolean;
   /** Builds a restart interrupted resume by themselves at the next start (phase 12); absent means off. */
   buildsAutoResume?: boolean;
   /** The most cards a build runs at once on this machine, 1 to 4 (phase 12); absent means 4, the build's own maximum. */
@@ -78,6 +85,11 @@ export function buildsSettingsOf(config: BriefstackConfig): { autoResume: boolea
 /** The configured reserve providers; none when the config sets none. */
 export function reserveProvidersOf(config: BriefstackConfig): ReserveProvider[] {
   return config.reserveProviders ?? [];
+}
+
+/** Whether reserve-provider rounds scrub credentials from their commands' environment (phase 12, step 43): on unless the config turns it off. */
+export function providerScrubOf(config: BriefstackConfig): boolean {
+  return config.providerSubprocessScrub !== false;
 }
 
 /** The implement step's bounds, with the defaults (30 minutes, 150 tool calls). */
@@ -254,6 +266,10 @@ export function parseConfig(text: string, file: string): BriefstackConfig {
     const providers = parseReserveProviders(raw.reserveProviders);
     if (providers === undefined) return invalid('reserveProviders', 'reserveProviders');
     config.reserveProviders = providers;
+  }
+  if (raw.providerSubprocessScrub !== undefined) {
+    if (typeof raw.providerSubprocessScrub !== 'boolean') invalid('providerSubprocessScrub', 'boolean');
+    config.providerSubprocessScrub = raw.providerSubprocessScrub as boolean;
   }
   if (raw.buildsAutoResume !== undefined) {
     if (typeof raw.buildsAutoResume !== 'boolean') invalid('buildsAutoResume', 'boolean');

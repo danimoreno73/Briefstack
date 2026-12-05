@@ -2,10 +2,10 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { parseConfig } from '../../src/config/index.js';
+import { parseConfig, providerScrubOf } from '../../src/config/index.js';
 import { checkProvider } from '../../src/providers/check.js';
 import { parseReserveProviders, providerBaseUrl, type ReserveProvider } from '../../src/providers/config.js';
-import { isAnthropicCredential, keyFileState, providerEnvironment, readProviderKey } from '../../src/providers/env.js';
+import { isAnthropicCredential, keyFileState, providerEnvironment, readProviderKey, scrubBlockedStart } from '../../src/providers/env.js';
 import { PACKAGE_ROOT } from '../../src/packageRoot.js';
 import { startWebServer, TOKEN_HEADER, type WebServer } from '../../src/server/index.js';
 import { tempDir, writeTree } from '../helpers.js';
@@ -98,6 +98,7 @@ describe('a provider round\'s environment', () => {
       },
       provider,
       KEY,
+      { scrub: true },
     );
     expect(env).toEqual({
       PATH: 'p',
@@ -119,6 +120,30 @@ describe('a provider round\'s environment', () => {
       CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1',
     });
     expect(isAnthropicCredential('CLAUDE_CODE_DISABLE_CRON')).toBe(false);
+  });
+
+  it('asks for the scrub unless config.json turns it off, and then sets it to 0, not absent (step 43)', () => {
+    expect(providerEnvironment({ PATH: 'p' }, provider, KEY, { scrub: true }).CLAUDE_CODE_SUBPROCESS_ENV_SCRUB).toBe('1');
+    const off = providerEnvironment({ PATH: 'p', CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1' }, provider, KEY, { scrub: false });
+    expect(off.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB).toBe('0');
+    // Everything else about the key is as with the scrub on.
+    expect(off.ANTHROPIC_AUTH_TOKEN).toBe(KEY);
+    expect(off.ANTHROPIC_API_KEY).toBe('');
+  });
+
+  it('reads Claude Code\'s refusal to start without bubblewrap as the scrub\'s', () => {
+    expect(scrubBlockedStart('Claude Code could not start: bubblewrap is required for subprocess env scrubbing and isolation. … or set CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=0 to disable')).toBe(true);
+    expect(scrubBlockedStart('bwrap: No permissions to create a new namespace')).toBe(true);
+    expect(scrubBlockedStart('Error: 404 model not found')).toBe(false);
+  });
+});
+
+describe('the scrub option in config.json (step 43)', () => {
+  it('is on when absent, off only when false, and a boolean or a config error', () => {
+    expect(providerScrubOf(parseConfig('{}', 'config.json'))).toBe(true);
+    expect(providerScrubOf(parseConfig('{"providerSubprocessScrub":true}', 'config.json'))).toBe(true);
+    expect(providerScrubOf(parseConfig('{"providerSubprocessScrub":false}', 'config.json'))).toBe(false);
+    expect(() => parseConfig('{"providerSubprocessScrub":"no"}', 'config.json')).toThrow(expect.objectContaining({ code: 'config.invalidField', params: expect.objectContaining({ field: 'providerSubprocessScrub', expected: 'boolean' }) }));
   });
 });
 
@@ -221,7 +246,7 @@ describe('the providers API', () => {
   it('lists the providers without any key, checks one, and refuses an unknown one', async () => {
     const listed = await send('/api/providers');
     expect(listed.status).toBe(200);
-    expect(JSON.parse(listed.body)).toEqual({ providers: [{ name: 'deepseek', baseUrl: 'https://api.deepseek.com/anthropic', model: 'deepseek-v4-pro', keyFile: path.join(dir, 'keys', 'deepseek') }] });
+    expect(JSON.parse(listed.body)).toEqual({ providers: [{ name: 'deepseek', baseUrl: 'https://api.deepseek.com/anthropic', model: 'deepseek-v4-pro', keyFile: path.join(dir, 'keys', 'deepseek') }], subprocessScrub: true });
     const checked = await send('/api/providers/deepseek/check', 'POST');
     expect(JSON.parse(checked.body)).toMatchObject({ name: 'deepseek', keyFile: 'present', endpoint: 'reachable', status: 404, key: 'notChecked' });
     expect(JSON.parse((await send('/api/providers')).body).providers[0].check).toMatchObject({ endpoint: 'reachable' });
@@ -229,6 +254,13 @@ describe('the providers API', () => {
     expect(unknown.status).toBe(404);
     expect(JSON.parse(unknown.body)).toMatchObject({ code: 'provider.notFound' });
     expect([listed.body, checked.body, unknown.body, ...logLines].join('\n')).not.toContain(KEY);
+  });
+
+  it('says when config.json turns the provider rounds\' scrub off (step 43)', async () => {
+    const file = path.join(dir, 'home', 'config.json');
+    const config = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
+    await writeFile(file, JSON.stringify({ ...config, providerSubprocessScrub: false }), 'utf8');
+    expect(JSON.parse((await send('/api/providers')).body)).toMatchObject({ subprocessScrub: false });
   });
 
   it('has no route that writes a provider', async () => {

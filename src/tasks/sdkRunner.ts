@@ -1,6 +1,6 @@
 import { query as sdkQuery, type CanUseTool, type HookCallback, type Options, type PermissionResult, type Query, type SDKMessage, type SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { resolveHome, type PathEnv } from '../config/index.js';
+import { configFilePath, providerScrubOf, readConfig, resolveHome, type PathEnv } from '../config/index.js';
 import { findClaudeExecutable } from '../creation/claudeBinary.js';
 import { killProcessTree, spawnTracked, type TrackedSpawn } from '../creation/processTree.js';
 import { cleanEnvironment, InputQueue, type QueryFn } from '../creation/sdkRunner.js';
@@ -15,7 +15,7 @@ import { createTaskToolsServer, type CodexDelegate } from '../codex/tool.js';
 import { TASK_TOOLS_SERVER_NAME } from '../codex/toolNames.js';
 import { claudeUsageOf, closeTaskSession, codexDelegateFor, openTaskSession, taskHookEvent, UNATTENDED_DENIED, UNATTENDED_QUESTION, workTarget, type TaskRunner, type TaskRunnerHandle, type TaskRunnerOutcome, type TaskRunnerStartOptions } from './runner.js';
 import { taskFlagSettings, taskTools, TASK_ENV } from './session.js';
-import { isAnthropicCredential, providerEnvironment, readProviderKey } from '../providers/env.js';
+import { isAnthropicCredential, providerEnvironment, readProviderKey, scrubBlockedStart } from '../providers/env.js';
 import { describeCommand, TaskApprovals, TASK_HOOK_TIMEOUT_S } from './shell.js';
 import { resultError, roundFailedError, StderrTail } from './roundFailure.js';
 
@@ -62,6 +62,13 @@ export interface TaskSdkRunnerDeps {
   idleAfterResultMs?: number;
   /** The server's pid, for the command hook's "is anyone still deciding" check. Default this process. */
   serverPid?: number;
+  /** Whether a reserve provider's round scrubs credentials from its commands (phase 12, step 43). Default: config.json's `providerSubprocessScrub`, on when unreadable. */
+  providerScrub?: () => Promise<boolean>;
+}
+
+/** config.json's `providerSubprocessScrub`, read at a provider round's start; on when the file cannot be read. */
+async function configuredProviderScrub(pathEnv: PathEnv): Promise<boolean> {
+  return readConfig(configFilePath(pathEnv)).then(providerScrubOf, () => true);
 }
 
 /** The `query()` options of a task round. Exported for the tests. */
@@ -129,6 +136,8 @@ class TaskSdkRun {
   private stderrClosed: Promise<void> = Promise.resolve();
   /** The provider's key, once read: taken out of every reason. */
   private secrets: string[] = [];
+  /** On a reserve provider's round, whether it asked for the scrub (step 43); `undefined` on Claude. */
+  private scrub: boolean | undefined;
   private readonly agents = new Map<string, string>();
   /** Tool calls the user allowed in the hook's dialog: `canUseTool` does not ask again. */
   private readonly decidedCalls = new Set<string>();
@@ -210,7 +219,8 @@ class TaskSdkRun {
       const provider = this.options.provider;
       const key = provider === undefined ? undefined : await readProviderKey(provider);
       if (key !== undefined) this.secrets = [key];
-      const env = provider === undefined || key === undefined ? clean.env : providerEnvironment(clean.env, provider, key);
+      if (provider !== undefined) this.scrub = await (this.deps.providerScrub ?? (() => configuredProviderScrub(this.deps.pathEnv)))();
+      const env = provider === undefined || key === undefined ? clean.env : providerEnvironment(clean.env, provider, key, { scrub: this.scrub !== false });
       const removed = provider === undefined ? clean.removed : [...clean.removed, ...Object.keys(clean.env).filter((name) => isAnthropicCredential(name))];
       this.options.io.emit({ kind: 'status', status: 'starting', ...(removed.length > 0 ? { message: `Not passed to Claude Code: ${removed.join(', ')}` } : {}) });
 
@@ -243,7 +253,7 @@ class TaskSdkRun {
       // A round whose every turn ended in an error (the API refused, say) has nothing to review: it failed, and says why.
       if (!this.cancelled && !this.succeeded && this.lastResultError !== undefined) {
         this.options.io.emit({ kind: 'status', status: 'error' });
-        return { kind: 'failed', error: this.text(roundFailedError({ init: this.initSeen, result: this.lastResultError, stderr: this.stderr.value(), secrets: this.secrets, ...(this.exit === undefined ? {} : { exit: this.exit }) })) };
+        return { kind: 'failed', error: this.text(this.reason({ result: this.lastResultError })) };
       }
       return { kind: 'ended', ...(this.summary === undefined ? {} : { summary: this.summary }) };
     } catch (error) {
@@ -254,14 +264,7 @@ class TaskSdkRun {
       // briefstack's own errors (no `claude`, an unreadable key) came before any process: their text says it all.
       if (isBriefstackError(error)) return { kind: 'failed', error: this.text(error) };
       await Promise.race([this.stderrClosed, new Promise((resolve) => setTimeout(resolve, STDERR_SETTLE_MS).unref())]);
-      const reason = roundFailedError({
-        message: error instanceof Error ? error.message : String(error),
-        init: this.initSeen,
-        stderr: this.stderr.value(),
-        secrets: this.secrets,
-        ...(this.exit === undefined ? {} : { exit: this.exit }),
-        ...(this.lastResultError === undefined ? {} : { result: this.lastResultError }),
-      });
+      const reason = this.reason({ message: error instanceof Error ? error.message : String(error), ...(this.lastResultError === undefined ? {} : { result: this.lastResultError }) });
       return { kind: 'failed', error: this.text(reason) };
     } finally {
       // A Codex call still running ends with the session, and is recorded before the round's end is.
@@ -295,6 +298,19 @@ class TaskSdkRun {
       this.exit = { code, signal };
     });
     return child;
+  }
+
+  /** Why the round failed; on a provider with the scrub on, it names the option when the scrub is what stopped Claude Code (step 43). */
+  private reason(params: { message?: string; result?: string }) {
+    const stderr = this.stderr.value();
+    return roundFailedError({
+      ...params,
+      init: this.initSeen,
+      stderr,
+      secrets: this.secrets,
+      ...(this.exit === undefined ? {} : { exit: this.exit }),
+      ...(this.scrub === true && !this.initSeen && scrubBlockedStart(stderr) ? { scrubOption: true } : {}),
+    });
   }
 
   private text(error: unknown): string {

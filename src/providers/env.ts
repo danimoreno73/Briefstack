@@ -25,8 +25,14 @@ export function isAnthropicCredential(name: string): boolean {
   return name.startsWith('ANTHROPIC_') || /^CLAUDE_CODE_(?:USE_|SKIP_[A-Z_]*AUTH$|OAUTH_|CLIENT_(?:CERT|KEY|KEY_PASSPHRASE)$)/.test(name);
 }
 
+/** What a provider's round sets besides the provider (phase 12, step 43). */
+export interface ProviderRoundSettings {
+  /** `config.json`'s `providerSubprocessScrub` (on unless turned off). */
+  scrub: boolean;
+}
+
 /** The round's environment on `provider`, from the clean environment every round gets. */
-export function providerEnvironment(clean: Readonly<Record<string, string | undefined>>, provider: ReserveProvider, key: string): Record<string, string | undefined> {
+export function providerEnvironment(clean: Readonly<Record<string, string | undefined>>, provider: ReserveProvider, key: string, settings: ProviderRoundSettings): Record<string, string | undefined> {
   const env: Record<string, string | undefined> = {};
   for (const [name, value] of Object.entries(clean)) {
     if (value === undefined || isAnthropicCredential(name)) continue;
@@ -51,9 +57,22 @@ export function providerEnvironment(clean: Readonly<Record<string, string | unde
     // Credentials out of the environment of the commands, hooks and MCP servers Claude Code starts; Claude Code keeps
     // them for its own requests (code.claude.com/docs/en/env-vars; review of M4, I1). The key is still readable in its
     // file by whatever the service user runs: the outbound allowlist and the provider's spending cap are the
-    // protection (BRIEF-phase-12 §2, 3).
-    CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1',
+    // protection (BRIEF-phase-12 §2, 3). On Linux the scrub also runs commands in their own PID namespace, which needs
+    // bubblewrap, and Claude Code does not start without it; a hardened container cannot create namespaces. There the
+    // user turns it off in config.json, explicitly and with a warning on the page (decisions.md, "Phase 12: the user's
+    // decisions", 2026-12-05): `0`, not absent, which the documentation reads as off and which Claude Code 2.1.337
+    // also needs where it would turn the scrub on by itself (under GitHub Actions).
+    CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: settings.scrub ? '1' : '0',
   };
+}
+
+/**
+ * Whether what Claude Code wrote to stderr says it could not start because
+ * of the scrub (bubblewrap missing or unable to make a namespace): the
+ * round's reason then names the option (phase 12, step 43).
+ */
+export function scrubBlockedStart(stderr: string): boolean {
+  return /SUBPROCESS_ENV_SCRUB|bubblewrap|\bbwrap\b/i.test(stderr);
 }
 
 /**

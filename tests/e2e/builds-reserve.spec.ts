@@ -1,4 +1,6 @@
+import path from 'node:path';
 import type { Page } from '@playwright/test';
+import { updateConfig } from '../../src/config/index.js';
 import type { TaskFakeScript } from '../../src/tasks/fakeRunner.js';
 import { clickNav, codeProject, E2E_RESERVE_KEY, expect, test, type App } from './fixtures.js';
 
@@ -68,6 +70,25 @@ test.describe('a build with a reserve provider', () => {
     await expect(card.getByTestId('provider-key-file')).toHaveText('Key file: present', SLOW);
     await expect(card.getByTestId('provider-endpoint')).toHaveText('Endpoint: answers (HTTP 404)');
     await expect(card).toContainText('Key: not checked');
+    expect(await page.content()).not.toContain(E2E_RESERVE_KEY);
+    // With the scrub on (the default) there is no warning about it.
+    await expect(page.getByTestId('provider-scrub-off')).toHaveCount(0);
+  });
+
+  // Phase 12, step 43: config.json turns the provider rounds' credential scrub off; Settings and the start page say so.
+  test('with the scrub off in config.json, Settings and the start page warn that the commands see the key', async ({ page, app }) => {
+    await updateConfig(path.join(app.home, 'config.json'), { providerSubprocessScrub: false });
+    await page.goto(app.url);
+    await clickNav(page, 'Settings');
+    await expect(page.getByTestId('provider-scrub-off')).toContainText('The approved commands see the provider\'s key in their environment');
+    await expect(page.getByTestId('provider-scrub-off')).toContainText('"providerSubprocessScrub": false');
+    await codeProject(app, 'garden', 'Garden', { 'docs/BRIEF.md': BRIEF });
+    await goTo(page, app, '#/projects/garden');
+    await page.getByTestId('build-implement').click();
+    await expect(page.getByTestId('build-start-form')).toBeVisible(SLOW);
+    await expect(page.getByTestId('build-reserve-scrub-off')).toHaveCount(0);
+    await page.getByTestId('build-reserve').selectOption('fake-reserve');
+    await expect(page.getByTestId('build-reserve-scrub-off')).toContainText('can read the provider\'s key from its environment');
     expect(await page.content()).not.toContain(E2E_RESERVE_KEY);
   });
 });

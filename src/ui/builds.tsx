@@ -168,7 +168,7 @@ function StartForm({ build, onStarted, defaults, slotsCap }: { build: BuildViewU
   const [fiveHour, setFiveHour] = useState(String(defaults.fiveHour));
   const [week, setWeek] = useState(String(defaults.week));
   // At the usage threshold (phase 12): pause (`''`, the default) or one of config.json's reserve providers.
-  const providers = useLoad<{ providers: ProviderUi[] }>('/api/providers');
+  const providers = useLoad<{ providers: ProviderUi[]; subprocessScrub?: boolean }>('/api/providers');
   const [reserve, setReserve] = useState('');
   const reserveProvider = (providers.data?.providers ?? []).find((provider) => provider.name === reserve);
   const [confirm, setConfirm] = useState(false);
@@ -416,6 +416,11 @@ function StartForm({ build, onStarted, defaults, slotsCap }: { build: BuildViewU
             <Note tone="danger" title={t.buildReserveWarningTitle(reserveProvider.name)} testId="build-reserve-warning">
               {t.buildReserveWarningBody(reserveProvider.name)}
               {reserveProvider.note !== undefined && <span class="t-small"> {reserveProvider.note}</span>}
+            </Note>
+          )}
+          {reserveProvider !== undefined && providers.data?.subprocessScrub === false && (
+            <Note tone="danger" title={t.providerScrubOffTitle} testId="build-reserve-scrub-off">
+              {t.providerScrubOffBody}
             </Note>
           )}
         </>

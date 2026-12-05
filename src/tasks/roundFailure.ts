@@ -96,6 +96,8 @@ export function roundFailedError(params: {
   result?: string;
   stderr: string;
   secrets: readonly string[];
+  /** A provider's round that the credential scrub kept from starting: the reason names config.json's option (step 43). */
+  scrubOption?: boolean;
 }): BriefstackError<'task.roundFailed'> {
   const exitCode = params.exit === undefined ? undefined : params.exit.code !== null ? String(params.exit.code) : params.exit.signal ?? undefined;
   const stderr = stderrLines(params.stderr, params.secrets);
@@ -105,5 +107,6 @@ export function roundFailedError(params: {
     init: params.init,
     ...(params.result === undefined ? {} : { result: params.result }),
     ...(stderr === undefined ? {} : { stderr }),
+    ...(params.scrubOption === true ? { scrubOption: true } : {}),
   });
 }

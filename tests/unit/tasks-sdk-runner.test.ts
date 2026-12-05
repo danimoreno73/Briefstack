@@ -413,6 +413,58 @@ describe('TaskSdkRunner: why a round failed', () => {
     expect(error).toContain('404 page not found');
     expect(error).not.toContain(key);
     expect(JSON.stringify(events)).not.toContain(key);
+    // Nothing about the scrub: that is not what stopped it.
+    expect(error).not.toContain('providerSubprocessScrub');
+  });
+
+  // Phase 12, step 43: the server's container cannot run bubblewrap, which the scrub needs on Linux.
+  const refusedByScrub = (child: ReturnType<typeof fakeChild>) => (sdkOptions: Options): Query =>
+    ({
+      [Symbol.asyncIterator]() {
+        return this;
+      },
+      async next() {
+        sdkOptions.spawnClaudeCodeProcess?.({ command: '/bin/claude', args: [], cwd: worktree, env: {}, signal: new AbortController().signal });
+        child.stderr.write('Claude Code could not start: bubblewrap is required for subprocess env scrubbing and isolation. Install with: sudo apt-get install -y bubblewrap, set sandbox.bwrapPath in managed settings, or set CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=0 to disable (loses subprocess isolation).\n');
+        child.stderr.end();
+        child.exitCode = 1;
+        child.emit('exit', 1, null);
+        throw new Error('Claude Code process exited with code 1');
+      },
+      close: () => undefined,
+    }) as unknown as Query;
+
+  it('with the scrub on, a Claude Code that cannot start without bubblewrap: the reason names config.json\'s option', async () => {
+    const { key, provider } = await providerWithKey();
+    const child = fakeChild();
+    const { handle } = start([], true, provider, { query: refusedByScrub(child), tracked: () => ({ spawn: () => child as never, killTree: async () => undefined }) });
+    const outcome = await handle.done;
+    const error = outcome.kind === 'failed' ? outcome.error : '';
+    expect(options?.env?.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB).toBe('1');
+    expect(error).toContain('bubblewrap is required');
+    expect(error).toContain('"providerSubprocessScrub": false');
+    expect(error).toContain('see the provider\'s key in their environment');
+    expect(error).not.toContain(key);
+  });
+
+  it('with config.json\'s scrub off: the round sets it to 0 and its reason does not point at the option again', async () => {
+    const { provider } = await providerWithKey();
+    // The runner reads the option from config.json in briefstack's home, at the round's start.
+    await writeTree(path.join(dir, '.briefstack'), { 'config.json': JSON.stringify({ providerSubprocessScrub: false }) });
+    const child = fakeChild();
+    const { handle } = start([], true, provider, { query: refusedByScrub(child), tracked: () => ({ spawn: () => child as never, killTree: async () => undefined }) });
+    const error = await handle.done.then((outcome) => (outcome.kind === 'failed' ? outcome.error : ''));
+    expect(options?.env?.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB).toBe('0');
+    expect(error).not.toContain('providerSubprocessScrub');
+  });
+
+  it('on Claude, the scrub option changes nothing and is not read', async () => {
+    await writeTree(path.join(dir, '.briefstack'), { 'config.json': JSON.stringify({ providerSubprocessScrub: false }) });
+    const { handle } = start([], true);
+    await until(() => options !== undefined, 'query');
+    expect(options?.env?.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB).toBeUndefined();
+    fake.close();
+    await handle.done;
   });
 
   it('a session whose every turn ended in an error: failed, with the result\'s status and errors, the key taken out', async () => {

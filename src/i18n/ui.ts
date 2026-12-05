@@ -674,6 +674,9 @@ export const uiMessages = defineCatalogue({
       `While the plan usage is over a threshold, the cards that start run on ${name}: it is billed per use to its key (set a spending cap in its console), and it receives the code, the prompts and the command output of those cards. Where that data goes and how long it is kept is what ${name}'s own terms say. The planner, creations and ordinary tasks stay on Claude. The exact commands, the checks and the final apply do not change.`,
     buildReserveMissing: (name: string) => `The reserve provider ${name} could not take over: it is no longer in config.json, or its key file is missing, empty or does not hold a key on one line. Fix it in config.json or in its file; the build resumes as written above.`,
     buildTaskProvider: (name: string) => `on ${name}`,
+    providerScrubOffTitle: 'The approved commands see the provider\'s key in their environment',
+    providerScrubOffBody:
+      'config.json sets "providerSubprocessScrub": false, so the rounds that run on a reserve provider do not ask Claude Code to scrub credentials from the commands it starts: an approved command, a check or a hook of those rounds can read the provider\'s key from its environment. It is meant for a machine where the scrub cannot run (on Linux it needs bubblewrap, which a hardened container cannot use). The key file is readable by the same user anyway; the protection is the provider\'s spending cap and the outbound allowlist. Set it back to true, or remove it, where bubblewrap works.',
     providersTitle: 'Reserve providers',
     providersIntro:
       'Providers a build may go on with at the usage threshold, from config.json. They are written there by hand, not here. briefstack never holds their keys: it reads each key file when a round starts.',
@@ -2124,6 +2127,9 @@ export const uiMessages = defineCatalogue({
       `Mientras el uso del plan esté por encima de un umbral, las tarjetas que empiecen irán con ${name}: se cobra por uso a su clave (pon un tope de gasto en su consola) y recibe el código, los prompts y la salida de los comandos de esas tarjetas. Adónde van esos datos y cuánto se guardan es lo que digan las condiciones de ${name}. El planificador, las creaciones y las tareas normales siguen con Claude. Los comandos exactos, las comprobaciones y la aplicación final no cambian.`,
     buildReserveMissing: (name: string) => `El proveedor de reserva ${name} no pudo seguir: ya no está en config.json, o su fichero de clave falta, está vacío o no tiene la clave en una línea. Corrígelo en config.json o en su fichero; el build se reanuda como dice arriba.`,
     buildTaskProvider: (name: string) => `con ${name}`,
+    providerScrubOffTitle: 'Los comandos aprobados ven la clave del proveedor en su entorno',
+    providerScrubOffBody:
+      'config.json pone "providerSubprocessScrub": false, así que las rondas que van con un proveedor de reserva no piden a Claude Code que quite las credenciales de los comandos que lanza: un comando aprobado, una comprobación o un hook de esas rondas puede leer la clave del proveedor en su entorno. Es para una máquina donde la limpieza no puede funcionar (en Linux necesita bubblewrap, que un contenedor endurecido no puede usar). El fichero de la clave lo puede leer el mismo usuario de todos modos; la protección es el tope de gasto del proveedor y la lista blanca de salida. Vuelve a ponerlo a true, o quítalo, donde bubblewrap funcione.',
     providersTitle: 'Proveedores de reserva',
     providersIntro:
       'Proveedores con los que un build puede seguir en el umbral de uso, de config.json. Se escriben allí a mano, no aquí. briefstack nunca guarda sus claves: lee cada fichero de clave cuando empieza una ronda.',

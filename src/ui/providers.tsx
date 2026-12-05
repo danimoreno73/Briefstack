@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 import { PathText } from './common.js';
 import { formatWhen } from './format.js';
 import { useApp, useLoad, useSend } from './hooks.js';
-import { ErrorNote } from './kit.js';
+import { ErrorNote, Note } from './kit.js';
 import type { ProviderCheckUi, ProviderUi } from './types.js';
 
 /**
@@ -12,7 +12,7 @@ import type { ProviderCheckUi, ProviderUi } from './types.js';
  */
 export function ProvidersCard() {
   const { t, lang } = useApp();
-  const loaded = useLoad<{ providers: ProviderUi[] }>('/api/providers');
+  const loaded = useLoad<{ providers: ProviderUi[]; subprocessScrub?: boolean }>('/api/providers');
   const send = useSend();
   const [checks, setChecks] = useState<Record<string, ProviderCheckUi>>({});
   const [busy, setBusy] = useState<string | undefined>(undefined);
@@ -39,6 +39,11 @@ export function ProvidersCard() {
         {t.providersTitle}
       </h2>
       <p class="help">{t.providersIntro}</p>
+      {loaded.data?.subprocessScrub === false && (
+        <Note tone="danger" title={t.providerScrubOffTitle} testId="provider-scrub-off">
+          {t.providerScrubOffBody}
+        </Note>
+      )}
       {error !== undefined && <ErrorNote error={error} />}
       <ul class="stack-2">
         {providers.map((provider) => {
