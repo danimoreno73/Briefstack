@@ -9148,15 +9148,27 @@ failures said only "Claude Code process exited with code N".
   the task runner now uses it too, unchanged in behaviour. Reading drains
   the pipe; nothing else about the process, its options, permissions or
   hooks changes.
-- When a creation's or a chat's Claude Code process fails, the error is
-  the task round's reason (the SDK's message, the exit code, whether the
-  session started, up to 20 last lines of stderr, redacted). briefstack's
-  own errors (no `claude`, a refused tool list, a guard's refusal) and
-  anything before Claude Code started are said as before. The chat's reason
-  is in the user's language (the runner now takes `lang`).
-- Test: a real process writes 2 MB to stderr and exits 3; without the read
+- Once Claude Code's process has started, any error that ends a creation or
+  a chat session and is not briefstack's own becomes the task round's
+  reason (the SDK's message, the exit code, whether the session started, up
+  to 20 last lines of stderr, redacted); the outcome's kind does not
+  change, and when the process is still alive the reason waits up to 1 s
+  for its stderr. briefstack's own errors are said as before: in a
+  creation `creation.claudeNotFound`, `creation.slashCommandMissing` and
+  `creation.webToolsMissing` (a guard's refusal is a denied tool, not an
+  error that ends the run); in the chat "Claude Code was not found." and
+  the refused tool list; and anything before Claude Code started. The
+  chat's reason is in the user's language (the runner now takes `lang`).
+  A chat whose resumed session fails before it starts still says only that
+  it could not resume (`resumeFailed`), as before.
+- The page shows the reason with its line breaks (`keep-lines`, as task
+  rounds), and the chat keeps up to 2400 characters of a notice's detail,
+  not 500, which cut off exactly the last stderr lines.
+- Tests: a real process writes 2 MB to stderr and exits 3; without the read
   it never exits and the fake SDK gives up after 15 s (both tests failed so
-  before the change), with it the creation's failure and the chat's error
-  carry "Exit code: 3." and its last line.
+  before the change, on Windows), with it the creation's failure and the
+  chat's error carry "Exit code: 3." and its last line. Two more start a
+  real process and then raise briefstack's own error, which comes out
+  unchanged; the chat manager keeps a long reason's last line.
 - Not done: the improvement runner and its safety review spawn Claude Code
   the same way and do not read stderr either (docs/IDEAS.md §12).
