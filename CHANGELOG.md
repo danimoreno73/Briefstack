@@ -22,7 +22,9 @@ reserve provider: put its host in the container's outbound allowlist
 (`openrouter.ai`, `api.deepseek.com` or `api.moonshot.ai`; server.md §2) and
 its entry in `config.json` (server.md §7; a model name may now end in
 `[1m]`). `GET /api/health` now carries `busy`: a script that updates the
-server can wait for `0` (server.md §3).
+server can wait for `0` (server.md §3). In a hardened container without
+bubblewrap, a reserve provider also needs `"providerSubprocessScrub": false`
+in `config.json` (server.md §7: its approved commands then see the key).
 
 - **Server mode.** `briefstack web --server --listen <address>
   --allowed-hosts <name:port,...> --access-secret-file <path>` runs it on a
@@ -79,6 +81,16 @@ server can wait for `0` (server.md §3).
   wrote to stderr (redacted, never a provider's key); the build page shows
   it under the card's wait and the task page as its error. A round whose
   every turn ended in an error now fails instead of ending with nothing.
+- **Provider rounds where bubblewrap cannot run.** On Linux, Claude Code's
+  credential scrub (`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`, which a provider's
+  round sets) needs bubblewrap, and Claude Code does not start without it;
+  a hardened container cannot create bubblewrap's namespaces, which is why
+  the server's provider rounds failed. `"providerSubprocessScrub": false` in
+  `config.json` (written by hand; absent means on, as before) runs them with
+  the scrub off: the approved commands of those rounds then see the
+  provider's key in their environment, and Settings and the build's start
+  page say so. With the scrub on, a round it keeps from starting says how
+  to turn it off ([docs/server.md](docs/server.md), §7).
 - A build already cancelled is no longer shown as still cancelling for the
   moment its cancel's mark is cleared.
 - `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` now reaches briefstack's

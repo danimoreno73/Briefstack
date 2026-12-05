@@ -9047,3 +9047,86 @@ it asked there is not known. The next real run shows the reason (part A);
 these differences taken away at a time (1, 4, 5, 7, 8, 9, 10, and
 `settingSources: []`), and with Claude (`--claude`) to tell the container
 from the provider.
+
+## Phase 12: the user's decisions (2026-12-05)
+
+The diagnosis ran on the server with `7c792f7`
+(`diagnose-provider-round.ts --provider openrouter --claude`): **the round
+on Claude worked** (init, `success`, exit 0) and **every variant on
+OpenRouter failed before `init` with the same line on stderr**: "Claude
+Code could not start: bubblewrap is required for subprocess env scrubbing
+and isolation. Install with: sudo apt-get install -y bubblewrap, set
+sandbox.bwrapPath in managed settings, or set
+CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=0 to disable (loses subprocess
+isolation)." The provider's round sets `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`
+(difference 10 above; `fewer-env` kept it on), the Claude round does not,
+and the image has no `bwrap`. The user tried bubblewrap under the
+container's own restrictions (unprivileged user, `cap_drop: ALL`,
+`no-new-privileges`, read-only): "No permissions to create a new
+namespace" (the host's AppArmor and Docker's seccomp block user
+namespaces). **The user will not relax seccomp or AppArmor.**
+
+**Decision:** where the scrub cannot run, provider rounds run without it,
+through an explicit, visible option. Reasons: the agent's commands run as
+the same user and can already read the key file; the key has a spending
+cap of 0; the container's outbound traffic goes only to an allowlist. If
+the agent must one day never see the key, the way is an intermediary that
+adds it (or another user), not bubblewrap: docs/IDEAS.md §12.
+
+### What the documentation says (verified 2026-12-05, step 43)
+
+- [env-vars](https://code.claude.com/docs/en/env-vars),
+  `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`: "Set to `1` to strip credentials from
+  the environments of the subprocesses Claude Code starts, such as Bash
+  commands, hooks, and stdio MCP servers." Its section "What the subprocess
+  environment scrub removes": "The Claude Code process keeps the
+  credentials for its own API calls", and "On Linux, the scrub also runs
+  Bash subprocesses in an isolated PID namespace so they can't read host
+  process environments through `/proc`." The same page: "For variables
+  that turn a behavior on or off, set `1`, `true`, `yes`, or `on` to turn
+  it on and `0`, `false`, `no`, or `off` to turn it off". The scrub's table
+  lists `ANTHROPIC_API_KEY` among what it removes and does not name
+  `ANTHROPIC_AUTH_TOKEN` (it "recognizes a credential by its variable name
+  or by the shape of its value").
+- [sandboxing](https://code.claude.com/docs/en/sandboxing): "In a Linux
+  session with `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` set, every command runs
+  sandboxed"; "Linux and WSL2: the sandbox relies on `bubblewrap` and
+  `socat`"; "macOS: sandboxing uses the built-in Seatbelt framework"; "On
+  native Windows, Claude Code runs commands unsandboxed." The pages do not
+  write the refusal to start the server saw; it is Claude Code's own
+  message (2.1.332).
+- **Each system.** Linux (and WSL2): the scrub needs bubblewrap, and
+  without it Claude Code does not start (seen). macOS: nothing to install
+  (Seatbelt is built in). Native Windows: the documentation ties the
+  namespace and the forced sandbox to Linux only, so provider rounds on the
+  user's PC should start with the scrub on. Not certain: the server's
+  message is not in the binary of Claude Code 2.1.337 on this Windows
+  machine, which proves little (another version, possibly reworded), and
+  no real session ran in this step. Whatever the system, a round that Claude Code refuses to start
+  for the scrub now fails with a reason that names the option.
+- Seen in that binary (2.1.337), not in the documentation: with the scrub
+  set, Claude Code forces permission mode `default` ("Permission mode forced
+  to default — CLAUDE_CODE_SUBPROCESS_ENV_SCRUB is set"), which a provider's
+  round already uses; and it turns the scrub on by itself under GitHub
+  Actions unless it is `0`, so the option writes `0`, not nothing.
+
+### What changed (step 43)
+
+- `providerSubprocessScrub` in `config.json`: absent or `true` = as before
+  (`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`); `false` = `0`. Written by hand
+  only: `PUT /api/settings` does not take it (its body is a strict object),
+  like `reserveProviders`. Read by the task runner at each provider round's
+  start (an unreadable `config.json` reads as on).
+- Off, Settings (the Reserve providers card) and a build's start page, once
+  a provider is chosen, show a danger note: "The approved commands see the
+  provider's key in their environment". `GET /api/providers` carries
+  `subprocessScrub`.
+- On, a round that fails before `init` with stderr naming the scrub,
+  bubblewrap or `bwrap` adds to its reason how to turn it off and what it
+  costs. Rounds on Claude never read the option.
+- `check-build-reserve.ts` copies the option from the user's `config.json`
+  into its temp home and checks the variable as asked (`1` or `0`); with the
+  scrub off, check 3's approved command is reported `BY CONFIG` (neither
+  PASS nor FAIL) and checks 5 still require the key in no answer, line or
+  file. `diagnose-provider-round.ts` runs its rounds with the user's
+  setting and prints it.

@@ -1283,7 +1283,8 @@ Tailscale, with reserve providers) leaves open. The plan is
   whether Claude Code sends a `[1m]` model name to a provider as written
   or strips the suffix; a provider handling every tool call of a round;
   that `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` keeps `ANTHROPIC_AUTH_TOKEN` out
-  of an approved command (the second check looks); the plan usage read
+  of an approved command (the second check looks, where bubblewrap runs;
+  not on the server, where the scrub is off: below); the plan usage read
   with a `setup-token` token; auto-resume after a real restart of the
   container; the pages on a real phone; the sign-in lockout (the access
   check's `--lockout` was not run).
@@ -1329,3 +1330,13 @@ Tailscale, with reserve providers) leaves open. The plan is
 - **"Decisiones sin Dani"** headings in decisions.md (phases 10 to 12) are
   Spanish, and name the user, in an English document. Kept as they are
   because other documents link to them. Review of M6.
+- **A key the agent never sees.** On the server the provider rounds run
+  with `providerSubprocessScrub: false` (the container cannot run
+  bubblewrap, which the scrub needs on Linux), so an approved command can
+  read the key from its environment, as it could already read the key
+  file as the same user. Accepted for now (spending cap, allowlist;
+  decisions.md, "Phase 12: the user's decisions", 2026-12-05). If the agent
+  must never see the key: a small intermediary on loopback that adds the
+  key to each request (the round gets its address and a dummy token), or a
+  key file and intermediary owned by another user; not bubblewrap, which
+  needs the container's seccomp and AppArmor relaxed. Step 43.

@@ -1058,7 +1058,10 @@ absolute paths. With `roundFailed`, `detail` is the round's reason (phase
 the SDK's message, the exit code, whether Claude Code started the session
 (its `init` message), its last error result and up to 20 last lines of
 Claude Code's stderr, without a reserve provider's key. A round whose every
-turn ended in an error result is `failed` with that reason.
+turn ended in an error result is `failed` with that reason. A provider's
+round that Claude Code refused to start because of the credential scrub
+(bubblewrap missing on Linux) ends its reason with how to turn the scrub off
+(`providerSubprocessScrub`, server.md §7; step 43).
 
 A build holds its project (no ordinary task, no other build) in every
 state but `applied`, `reverted` and `discarded`. While the build's loop
@@ -1238,8 +1241,11 @@ the round's `claude` tokens are then that provider's.
 
 ### `GET /api/providers`
 
-`{ "providers": [{ "name", "baseUrl", "model", "smallModel"?, "keyFile", "note"?, "check"? }] }`
-(`check`: the last status check while this server runs).
+`{ "providers": [{ "name", "baseUrl", "model", "smallModel"?, "keyFile", "note"?, "check"? }], "subprocessScrub": boolean }`
+(`check`: the last status check while this server runs; `subprocessScrub`:
+`config.json`'s `providerSubprocessScrub`, `true` unless it is `false`, in
+which case the provider rounds' approved commands see the key in their
+environment and the page warns; server.md §7). No route writes it.
 
 ### `POST /api/providers/:name/check`
 

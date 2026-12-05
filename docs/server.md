@@ -323,6 +323,49 @@ provider's guide.
 - **A provider is paid per use and sees the code, the prompts and the command
   output of the cards it runs.** Set a spending cap in its console.
 
+### The credential scrub and a hardened container
+
+A provider's round asks Claude Code to take credentials out of the
+environment of the commands, hooks and MCP servers it starts
+(`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`): the key is then in Claude Code's own
+requests but not in an approved command's environment. **On Linux the scrub
+also runs those commands in their own PID namespace**
+([env-vars](https://code.claude.com/docs/en/env-vars), "What the subprocess
+environment scrub removes"), which needs `bubblewrap`, and without it
+Claude Code does not start: "Claude Code could not start: bubblewrap is
+required for subprocess env scrubbing and isolation". A hardened container
+(an unprivileged user, `cap_drop: ALL`, `no-new-privileges`, Docker's
+seccomp profile and the host's AppArmor) cannot create the namespaces
+bubblewrap needs ("No permissions to create a new namespace"), and relaxing
+seccomp or AppArmor for it would weaken the container more than the scrub
+protects. The documentation ties the namespace to Linux only; on macOS and
+native Windows the scrub needs nothing more.
+
+There, turn it off in `config.json`, by hand (the page shows it and never
+writes it):
+
+```json
+{ "providerSubprocessScrub": false }
+```
+
+- Absent or `true`: as before. A round that Claude Code refuses to start
+  for the scrub fails, and its reason (on the build page) names this option.
+- `false`: the provider's rounds set `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=0`.
+  **An approved command, a check or a hook of those rounds can read the
+  provider's key from its environment.** Settings (Reserve providers) and the
+  build's start page, once a provider is chosen, say so in a warning. Rounds
+  on Claude, creations and ordinary tasks are not affected.
+- Why it is accepted on the server: the commands run as the same user,
+  which can read the key file anyway; the key has a spending cap (set it to
+  what you can lose; `0` on a free model); the container reaches only the
+  outbound allowlist. If the agent must never see the key, the way is an
+  intermediary that adds it to the requests (or another user holding it),
+  not bubblewrap (docs/IDEAS.md §12).
+- `scripts/real/check-build-reserve.ts` follows the option: with it off,
+  its check 3 reports the key in the approved command's environment as
+  `BY CONFIG`, neither a pass nor a failure, and the other key checks (no
+  answer, line or file holds it) still apply.
+
 ## 8. Credentials: what each risks and how to revoke it
 
 Inside the container, the sessions briefstack starts can read what the service
