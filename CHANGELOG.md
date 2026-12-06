@@ -97,9 +97,10 @@ in `config.json` (server.md §7: its approved commands then see the key).
   plan's `/login` is not in the round, whatever the provider's address. A
   sign-in file found there stops the round (`provider.configDirSignedIn`;
   on Linux and Windows, not a macOS Keychain entry).
-- **Creations and the chat read Claude Code's stderr**, as task rounds do:
-  a Claude Code that wrote much there could block them, and their failures
-  now say the exit code and its last lines (redacted).
+- **Creations, the chat, improvements and the model reviews read Claude
+  Code's stderr**, as task rounds do: a Claude Code that wrote much there
+  could block them, and their failures now say the exit code and its last
+  lines (redacted). A proposal and a skill's review keep the whole reason.
 - A build already cancelled is no longer shown as still cancelling for the
   moment its cancel's mark is cleared.
 - `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` now reaches briefstack's

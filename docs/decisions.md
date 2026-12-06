@@ -9170,8 +9170,42 @@ failures said only "Claude Code process exited with code N".
   chat's error carry "Exit code: 3." and its last line. Two more start a
   real process and then raise briefstack's own error, which comes out
   unchanged; the chat manager keeps a long reason's last line.
-- Not done: the improvement runner and its safety review spawn Claude Code
-  the same way and do not read stderr either (docs/IDEAS.md §12).
+- Not done in step 43: the improvement runner and its safety review spawn
+  Claude Code the same way and did not read stderr either; done in step 44
+  (below).
+
+### Improvements read Claude Code's stderr (step 44)
+
+- The improvement runner (`src/improve/sdkRunner.ts`) and the tool-free
+  review (`runToolFreeReview` in `src/improve/safetyReview.ts`, which both
+  the proposal's safety notice and the skill review of `src/skills` use)
+  read Claude Code's stderr with the same `ClaudeProcessWatch` as
+  creations, the chat and task rounds. Nothing else about their sessions,
+  options, guard or permissions changes. With them, every session
+  briefstack spawns itself (`spawnClaudeCodeProcess`) is watched; the
+  build planner and the usage and account readings leave the spawn to the
+  SDK, which reads stderr itself.
+- Once Claude Code's process has started, an error that ends the session
+  and is not briefstack's own becomes the task round's reason (the SDK's
+  message, the exit code, whether the session started, up to 20 last lines
+  of stderr, redacted), in English, as every other line of a proposal's
+  record and of a skill's review. briefstack's own errors are said as
+  before: "Claude Code was not found.", the refused tool list, the
+  review's own time limit (3 minutes), and anything before Claude Code
+  started. A stopped improvement is still `stopped`.
+- A proposal keeps up to 2400 characters of a failed session's reason (it
+  was 1000), and a skill's review up to 2400 of its failure (it was 500):
+  the old limits cut off exactly the last stderr lines, as the chat's did
+  in step 43. The safety notice already kept 2000, which holds the whole
+  reason. The pages show these texts with their line breaks.
+- Tests: the real process of step 43 that writes 2 MB to stderr and exits
+  3, now under an improvement and a tool-free review; without the read
+  both stay blocked until the fake SDK gives up after 15 s (both failed so
+  before the change, on Windows), with it the failure carries "Exit code:
+  3." and its last line. Two more start a real process and then refuse an
+  offered tool, which comes out unchanged; the improvement manager and the
+  skill review keep a long reason's last line (both failed with the old
+  limits).
 
 ### The Claude plan's sign-in and provider rounds (step 43, part C)
 

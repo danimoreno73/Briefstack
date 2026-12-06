@@ -1347,10 +1347,3 @@ Tailscale, with reserve providers) leaves open. The plan is
   commands, as the same user, can still read `~/.claude` with the plan's
   `/login`: the risk already accepted for the key file. Another user for
   the rounds would close both. Step 43.
-- **Improvements do not read Claude Code's stderr.** The improvement runner
-  (`src/improve/sdkRunner.ts`) and its safety review (`safetyReview.ts`)
-  spawn Claude Code through `spawnTracked` and never read its stderr, as
-  creations, the chat and task rounds did before steps 42 and 43: a
-  Claude Code that writes much there would block, and their failures do
-  not say why. `ClaudeProcessWatch` fits them as it fits the others. Step
-  43 (out of its scope).
