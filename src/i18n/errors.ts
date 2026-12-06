@@ -218,6 +218,8 @@ const errors = defineCatalogue<ErrorMessages>({
     'provider.keyUnreadable': (p) => `The key of the reserve provider "${p.name}" cannot be read from ${p.file}: the file must exist and hold the key on one line.`,
     'provider.configDirSignedIn': (p) =>
       `The folder where reserve-provider rounds keep Claude Code's configuration, ${p.dir}, holds a sign-in (.credentials.json), so a round there would not be free of your Claude credentials. Remove that file (sign out with that folder), then start the round again.`,
+    'provider.configDirUnusable': (p) =>
+      `The folder where reserve-provider rounds keep Claude Code's configuration, ${p.dir}, cannot be made: ${p.detail}. The round did not start; check that briefstack's home can be written.`,
     'provider.notFound': (p) => `There is no reserve provider "${p.name}" in config.json.`,
     'task.roundFailed': (p) =>
       [
@@ -481,6 +483,8 @@ const errors = defineCatalogue<ErrorMessages>({
     'provider.keyUnreadable': (p) => `No se puede leer la clave del proveedor de reserva "${p.name}" en ${p.file}: el fichero debe existir y tener la clave en una línea.`,
     'provider.configDirSignedIn': (p) =>
       `La carpeta donde las rondas de proveedor de reserva guardan la configuración de Claude Code, ${p.dir}, tiene una sesión iniciada (.credentials.json), así que una ronda ahí no estaría libre de tus credenciales de Claude. Quita ese fichero (cierra la sesión con esa carpeta) y vuelve a empezar la ronda.`,
+    'provider.configDirUnusable': (p) =>
+      `No se puede crear la carpeta donde las rondas de proveedor de reserva guardan la configuración de Claude Code, ${p.dir}: ${p.detail}. La ronda no ha empezado; comprueba que se puede escribir en el home de briefstack.`,
     'provider.notFound': (p) => `No hay ningún proveedor de reserva "${p.name}" en config.json.`,
     'task.roundFailed': (p) =>
       [

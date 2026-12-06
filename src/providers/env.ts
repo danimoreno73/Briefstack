@@ -52,13 +52,19 @@ export function providerConfigDir(home: string, pathApi: Pick<typeof path, 'join
 export const CREDENTIALS_FILE = '.credentials.json';
 
 /**
- * Makes the provider rounds' configuration folder (owner-only where the
- * system has modes) and refuses it when it holds a sign-in, which only a
- * `/login` run by hand with `CLAUDE_CONFIG_DIR` pointed at it can leave:
- * the round would then not be free of the user's credentials.
+ * Makes the provider rounds' configuration folder (owner-only when it is
+ * new, where the system has modes; on Windows it takes the briefstack
+ * home's permissions) and refuses it when it holds a sign-in file, which
+ * only a `/login` run by hand with `CLAUDE_CONFIG_DIR` pointed at it can
+ * leave: the round would then not be free of the user's credentials. On
+ * macOS such a sign-in goes to the Keychain and is not seen here.
  */
 export async function prepareProviderConfigDir(dir: string): Promise<void> {
-  await mkdir(dir, { recursive: true, mode: 0o700 });
+  try {
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+  } catch (error) {
+    throw new BriefstackError('provider.configDirUnusable', { dir, detail: error instanceof Error ? error.message : String(error) });
+  }
   const signedIn = await stat(path.join(dir, CREDENTIALS_FILE)).then(
     () => true,
     () => false,

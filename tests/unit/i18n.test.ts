@@ -99,6 +99,7 @@ describe('error catalogue', () => {
     'codex.serverMode': {},
     'provider.keyUnreadable': { name: 'deepseek', file: 'f' },
     'provider.configDirSignedIn': { dir: 'd' },
+    'provider.configDirUnusable': { dir: 'd', detail: 'x' },
     'provider.notFound': { name: 'deepseek' },
     'task.roundFailed': { message: 'm', exitCode: '1', init: false, result: 'r', stderr: 's' },
     'build.reserveUnknown': { name: 'deepseek' },

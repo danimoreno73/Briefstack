@@ -91,6 +91,7 @@ export interface ErrorParams {
   /** Phase 12, M4: reserve providers. Never the key, only the provider and its file's path. */
   'provider.keyUnreadable': { name: string; file: string };
   'provider.configDirSignedIn': { dir: string };
+  'provider.configDirUnusable': { dir: string; detail: string };
   'provider.notFound': { name: string };
   /**
    * Phase 12, step 42: why a task's round ended with no result. Every text is redacted and without the provider's key

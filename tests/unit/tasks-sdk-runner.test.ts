@@ -79,11 +79,13 @@ afterEach(() => cleanup());
 
 // The user's own credentials, as the server's environment may hold them (built at run time: nothing secret-looking in the repo).
 const USER_TOKEN = ['user', 'token', 'x'.repeat(20)].join('-');
+/** The user's own Claude Code configuration folder, with their /login (step 43). */
+const USER_CONFIG_DIR = path.join(path.resolve('/users-own'), '.claude-work');
 
 function start(skills: string[] = [], unattended = false, provider?: ReserveProvider, deps: { query?: (options: Options) => Query; tracked?: () => TrackedSpawn; providerScrub?: () => Promise<boolean> } = {}) {
   const runner = new TaskSdkRunner({
     pathEnv: {
-      env: { PATH: 'x', ANTHROPIC_MODEL: 'opus', CLAUDE_CODE_ENTRYPOINT: 'cli', CLAUDE_CODE_SYNC_SKILLS: '1', ANTHROPIC_AUTH_TOKEN: USER_TOKEN, CLAUDE_CODE_OAUTH_TOKEN: USER_TOKEN, HTTPS_PROXY: 'http://proxy.invalid:3128' },
+      env: { PATH: 'x', ANTHROPIC_MODEL: 'opus', CLAUDE_CODE_ENTRYPOINT: 'cli', CLAUDE_CODE_SYNC_SKILLS: '1', ANTHROPIC_AUTH_TOKEN: USER_TOKEN, CLAUDE_CODE_OAUTH_TOKEN: USER_TOKEN, HTTPS_PROXY: 'http://proxy.invalid:3128', CLAUDE_CONFIG_DIR: USER_CONFIG_DIR },
       homedir: dir,
       pathApi: path,
       caseInsensitive: process.platform !== 'linux',
@@ -224,8 +226,8 @@ describe('TaskSdkRunner: the session it starts', () => {
     expect(options?.env).toMatchObject({ ANTHROPIC_AUTH_TOKEN: USER_TOKEN, CLAUDE_CODE_OAUTH_TOKEN: USER_TOKEN });
     expect(options?.env?.ANTHROPIC_BASE_URL).toBeUndefined();
     expect(options?.env?.ANTHROPIC_DEFAULT_OPUS_MODEL).toBeUndefined();
-    // The user's own Claude Code configuration, as always (step 43 changes only provider rounds).
-    expect(options?.env?.CLAUDE_CONFIG_DIR).toBeUndefined();
+    // The user's own Claude Code configuration folder, as always (step 43 changes only provider rounds; review, M6).
+    expect(options?.env?.CLAUDE_CONFIG_DIR).toBe(USER_CONFIG_DIR);
     fake.close();
     await handle.done;
   });

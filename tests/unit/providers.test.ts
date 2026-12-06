@@ -171,6 +171,13 @@ describe('a provider\'s key and its status check', () => {
     await expect(prepareProviderConfigDir(configDir)).rejects.toMatchObject({ code: 'provider.configDirSignedIn', params: { dir: configDir } });
   });
 
+  it('says so in its own words when the folder cannot be made, not as Claude Code failing (review of step 43, M2)', async () => {
+    // A file where the briefstack home's `providers` folder should be.
+    await writeFile(path.join(dir, 'providers'), 'not a folder', 'utf8');
+    const configDir = providerConfigDir(dir);
+    await expect(prepareProviderConfigDir(configDir)).rejects.toMatchObject({ code: 'provider.configDirUnusable', params: { dir: configDir } });
+  });
+
   it('reads the key without a mark or line end, and refuses an empty, multi-line, large or missing file without saying what it holds', async () => {
     const file = path.join(dir, 'key');
     await writeFile(file, `${String.fromCharCode(0xfeff)}  ${KEY}\r\n`, 'utf8');
