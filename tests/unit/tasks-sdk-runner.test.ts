@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { readFile, readdir } from 'node:fs/promises';
+import { readFile, readdir, stat } from 'node:fs/promises';
 import { PassThrough } from 'node:stream';
 import path from 'node:path';
 import type { HookCallback, Options, Query, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
@@ -203,6 +203,10 @@ describe('TaskSdkRunner: the session it starts', () => {
     });
     expect(options?.env?.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
     expect(JSON.stringify(options?.env)).not.toContain(USER_TOKEN);
+    // Claude Code's configuration in briefstack's own folder, made before the round, never the user's (step 43).
+    const configDir = path.join(dir, '.briefstack', 'providers', 'claude-config');
+    expect(options?.env?.CLAUDE_CONFIG_DIR).toBe(configDir);
+    expect((await stat(configDir)).isDirectory()).toBe(true);
     // The key is in no event the round emitted; the user's credentials are named (never their values) as not passed.
     expect(JSON.stringify(events)).not.toContain(key);
     expect(JSON.stringify(events)).not.toContain(USER_TOKEN);
@@ -220,8 +224,22 @@ describe('TaskSdkRunner: the session it starts', () => {
     expect(options?.env).toMatchObject({ ANTHROPIC_AUTH_TOKEN: USER_TOKEN, CLAUDE_CODE_OAUTH_TOKEN: USER_TOKEN });
     expect(options?.env?.ANTHROPIC_BASE_URL).toBeUndefined();
     expect(options?.env?.ANTHROPIC_DEFAULT_OPUS_MODEL).toBeUndefined();
+    // The user's own Claude Code configuration, as always (step 43 changes only provider rounds).
+    expect(options?.env?.CLAUDE_CONFIG_DIR).toBeUndefined();
     fake.close();
     await handle.done;
+  });
+
+  it('on a reserve provider whose configuration folder holds a sign-in: the round fails before any session, naming the folder (step 43)', async () => {
+    const keyFile = path.join(dir, 'provider.key');
+    await writeTree(dir, { 'provider.key': `${['prov', 'key', 'q'.repeat(24)].join('-')}\n`, '.briefstack/providers/claude-config/.credentials.json': '{}' });
+    const provider: ReserveProvider = { name: 'deepseek', baseUrl: 'https://api.deepseek.invalid/anthropic', model: 'm', keyFile };
+    const { handle } = start([], true, provider);
+    const outcome = await handle.done;
+    expect(outcome.kind).toBe('failed');
+    expect(outcome.kind === 'failed' ? outcome.error : '').toContain(path.join(dir, '.briefstack', 'providers', 'claude-config'));
+    expect(outcome.kind === 'failed' ? outcome.error : '').toContain('.credentials.json');
+    expect(options).toBeUndefined();
   });
 
   it('on a reserve provider whose key file is missing: the round fails before any session, naming the file', async () => {

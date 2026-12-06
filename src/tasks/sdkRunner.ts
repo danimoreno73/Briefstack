@@ -15,7 +15,7 @@ import { createTaskToolsServer, type CodexDelegate } from '../codex/tool.js';
 import { TASK_TOOLS_SERVER_NAME } from '../codex/toolNames.js';
 import { claudeUsageOf, closeTaskSession, codexDelegateFor, openTaskSession, taskHookEvent, UNATTENDED_DENIED, UNATTENDED_QUESTION, workTarget, type TaskRunner, type TaskRunnerHandle, type TaskRunnerOutcome, type TaskRunnerStartOptions } from './runner.js';
 import { taskFlagSettings, taskTools, TASK_ENV } from './session.js';
-import { isAnthropicCredential, providerEnvironment, readProviderKey, scrubBlockedStart } from '../providers/env.js';
+import { isAnthropicCredential, prepareProviderConfigDir, providerConfigDir, providerEnvironment, readProviderKey, scrubBlockedStart } from '../providers/env.js';
 import { describeCommand, TaskApprovals, TASK_HOOK_TIMEOUT_S } from './shell.js';
 import { resultError, roundFailedError } from './roundFailure.js';
 import { ClaudeProcessWatch } from '../creation/processWatch.js';
@@ -218,7 +218,10 @@ class TaskSdkRun {
       const key = provider === undefined ? undefined : await readProviderKey(provider);
       if (key !== undefined) this.secrets = [key];
       if (provider !== undefined) this.scrub = await (this.deps.providerScrub ?? (() => configuredProviderScrub(this.deps.pathEnv)))();
-      const env = provider === undefined || key === undefined ? clean.env : providerEnvironment(clean.env, provider, key, { scrub: this.scrub !== false });
+      // Claude Code's own folder for a provider's round, with no sign-in: the plan's `/login` stays out of it (step 43).
+      const configDir = providerConfigDir(home, this.deps.pathEnv.pathApi);
+      if (provider !== undefined) await prepareProviderConfigDir(configDir);
+      const env = provider === undefined || key === undefined ? clean.env : providerEnvironment(clean.env, provider, key, { scrub: this.scrub !== false, configDir });
       const removed = provider === undefined ? clean.removed : [...clean.removed, ...Object.keys(clean.env).filter((name) => isAnthropicCredential(name))];
       this.options.io.emit({ kind: 'status', status: 'starting', ...(removed.length > 0 ? { message: `Not passed to Claude Code: ${removed.join(', ')}` } : {}) });
 

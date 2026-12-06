@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parseConfig, providerScrubOf } from '../../src/config/index.js';
 import { checkProvider } from '../../src/providers/check.js';
 import { parseReserveProviders, providerBaseUrl, type ReserveProvider } from '../../src/providers/config.js';
-import { isAnthropicCredential, keyFileState, providerEnvironment, readProviderKey, scrubBlockedStart } from '../../src/providers/env.js';
+import { isAnthropicCredential, keyFileState, prepareProviderConfigDir, providerConfigDir, providerEnvironment, readProviderKey, scrubBlockedStart } from '../../src/providers/env.js';
 import { PACKAGE_ROOT } from '../../src/packageRoot.js';
 import { startWebServer, TOKEN_HEADER, type WebServer } from '../../src/server/index.js';
 import { tempDir, writeTree } from '../helpers.js';
@@ -76,6 +76,11 @@ describe('reserve providers in config.json', () => {
 
 describe('a provider round\'s environment', () => {
   const provider: ReserveProvider = { name: 'deepseek', baseUrl: 'https://api.deepseek.com/anthropic', model: 'big', keyFile: '/k' };
+  const CONFIG_DIR = providerConfigDir(path.resolve('/bs-home'));
+
+  it('keeps Claude Code\'s configuration for provider rounds in briefstack\'s home, apart from the user\'s (step 43)', () => {
+    expect(CONFIG_DIR).toBe(path.join(path.resolve('/bs-home'), 'providers', 'claude-config'));
+  });
 
   it('takes every Anthropic credential out and puts the provider\'s in', () => {
     const env = providerEnvironment(
@@ -95,10 +100,12 @@ describe('a provider round\'s environment', () => {
         CLAUDE_CODE_CLIENT_KEY_PASSPHRASE: 'p',
         CLAUDE_CODE_CERT_STORE: 'system',
         CLAUDE_CODE_DISABLE_CRON: '1',
+        // The user's own configuration folder, which holds their /login: never the round's (step 43).
+        CLAUDE_CONFIG_DIR: '/users/me/.claude-work',
       },
       provider,
       KEY,
-      { scrub: true },
+      { scrub: true, configDir: CONFIG_DIR },
     );
     expect(env).toEqual({
       PATH: 'p',
@@ -115,6 +122,8 @@ describe('a provider round\'s environment', () => {
       ANTHROPIC_DEFAULT_FABLE_MODEL: 'big',
       ANTHROPIC_DEFAULT_HAIKU_MODEL: 'big',
       CLAUDE_CODE_SUBAGENT_MODEL: 'big',
+      // briefstack's own folder for Claude Code's configuration, with no sign-in (step 43).
+      CLAUDE_CONFIG_DIR: CONFIG_DIR,
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
       // Credentials out of the commands', hooks' and MCP servers' environment (review of M4, I1).
       CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1',
@@ -123,8 +132,8 @@ describe('a provider round\'s environment', () => {
   });
 
   it('asks for the scrub unless config.json turns it off, and then sets it to 0, not absent (step 43)', () => {
-    expect(providerEnvironment({ PATH: 'p' }, provider, KEY, { scrub: true }).CLAUDE_CODE_SUBPROCESS_ENV_SCRUB).toBe('1');
-    const off = providerEnvironment({ PATH: 'p', CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1' }, provider, KEY, { scrub: false });
+    expect(providerEnvironment({ PATH: 'p' }, provider, KEY, { scrub: true, configDir: CONFIG_DIR }).CLAUDE_CODE_SUBPROCESS_ENV_SCRUB).toBe('1');
+    const off = providerEnvironment({ PATH: 'p', CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1' }, provider, KEY, { scrub: false, configDir: CONFIG_DIR });
     expect(off.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB).toBe('0');
     // Everything else about the key is as with the scrub on.
     expect(off.ANTHROPIC_AUTH_TOKEN).toBe(KEY);
@@ -153,6 +162,14 @@ describe('a provider\'s key and its status check', () => {
   beforeEach(async () => ({ dir, cleanup } = await tempDir('providers')));
   afterEach(() => cleanup());
   const provider = (keyFile: string): ReserveProvider => ({ name: 'deepseek', baseUrl: 'https://api.deepseek.invalid/anthropic', model: 'm', keyFile });
+
+  it('makes the provider rounds\' configuration folder, and refuses it once it holds a sign-in (step 43)', async () => {
+    const configDir = providerConfigDir(path.join(dir, 'home'));
+    await prepareProviderConfigDir(configDir);
+    await prepareProviderConfigDir(configDir);
+    await writeFile(path.join(configDir, '.credentials.json'), '{}', 'utf8');
+    await expect(prepareProviderConfigDir(configDir)).rejects.toMatchObject({ code: 'provider.configDirSignedIn', params: { dir: configDir } });
+  });
 
   it('reads the key without a mark or line end, and refuses an empty, multi-line, large or missing file without saying what it holds', async () => {
     const file = path.join(dir, 'key');

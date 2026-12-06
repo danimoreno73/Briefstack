@@ -98,6 +98,7 @@ describe('error catalogue', () => {
     'server.secretTooShort': { file: 'f', min: 32 },
     'codex.serverMode': {},
     'provider.keyUnreadable': { name: 'deepseek', file: 'f' },
+    'provider.configDirSignedIn': { dir: 'd' },
     'provider.notFound': { name: 'deepseek' },
     'task.roundFailed': { message: 'm', exitCode: '1', init: false, result: 'r', stderr: 's' },
     'build.reserveUnknown': { name: 'deepseek' },

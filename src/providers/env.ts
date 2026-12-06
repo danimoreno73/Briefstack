@@ -1,4 +1,5 @@
-import { readFile, stat } from 'node:fs/promises';
+import { mkdir, readFile, stat } from 'node:fs/promises';
+import path from 'node:path';
 import { BriefstackError } from '../errors.js';
 import type { ReserveProvider } from './config.js';
 
@@ -29,6 +30,40 @@ export function isAnthropicCredential(name: string): boolean {
 export interface ProviderRoundSettings {
   /** `config.json`'s `providerSubprocessScrub` (on unless turned off). */
   scrub: boolean;
+  /** Claude Code's configuration folder for the round: briefstack's own, never the user's (`providerConfigDir`). */
+  configDir: string;
+}
+
+/**
+ * Claude Code's configuration folder for every reserve provider's round
+ * (phase 12, step 43): `<briefstack home>/providers/claude-config`, which
+ * holds no sign-in. The user's own folder (`~/.claude`, or their
+ * `CLAUDE_CONFIG_DIR`) keeps the Claude plan's `/login`; Claude Code keeps
+ * credentials per configuration folder (code.claude.com/docs/en/
+ * authentication: "Each directory has its own settings, session history,
+ * and claude.ai login or API key"), so a round there cannot use, or send,
+ * the plan's session, whatever the provider's address.
+ */
+export function providerConfigDir(home: string, pathApi: Pick<typeof path, 'join'> = path): string {
+  return pathApi.join(home, 'providers', 'claude-config');
+}
+
+/** The credentials file Claude Code keeps in a configuration folder on Linux and Windows (and macOS's fallback). */
+export const CREDENTIALS_FILE = '.credentials.json';
+
+/**
+ * Makes the provider rounds' configuration folder (owner-only where the
+ * system has modes) and refuses it when it holds a sign-in, which only a
+ * `/login` run by hand with `CLAUDE_CONFIG_DIR` pointed at it can leave:
+ * the round would then not be free of the user's credentials.
+ */
+export async function prepareProviderConfigDir(dir: string): Promise<void> {
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const signedIn = await stat(path.join(dir, CREDENTIALS_FILE)).then(
+    () => true,
+    () => false,
+  );
+  if (signedIn) throw new BriefstackError('provider.configDirSignedIn', { dir });
 }
 
 /** The round's environment on `provider`, from the clean environment every round gets. */
@@ -51,6 +86,8 @@ export function providerEnvironment(clean: Readonly<Record<string, string | unde
     ANTHROPIC_DEFAULT_SONNET_MODEL: provider.model,
     ANTHROPIC_DEFAULT_FABLE_MODEL: provider.model,
     ANTHROPIC_DEFAULT_HAIKU_MODEL: small,
+    // Claude Code's own folder for the round, with no sign-in in it (step 43): the plan's `/login` stays in the user's.
+    CLAUDE_CONFIG_DIR: settings.configDir,
     CLAUDE_CODE_SUBAGENT_MODEL: small,
     // No telemetry, error reports or update checks towards Anthropic from a round that is not on Anthropic.
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',

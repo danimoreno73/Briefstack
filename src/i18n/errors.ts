@@ -216,6 +216,8 @@ const errors = defineCatalogue<ErrorMessages>({
     'server.secretTooShort': (p) => `The access secret in ${p.file} is too short or has more than one line: it needs at least ${p.min} characters on one line.`,
     'codex.serverMode': () => 'Codex is off while briefstack runs in server mode.',
     'provider.keyUnreadable': (p) => `The key of the reserve provider "${p.name}" cannot be read from ${p.file}: the file must exist and hold the key on one line.`,
+    'provider.configDirSignedIn': (p) =>
+      `The folder where reserve-provider rounds keep Claude Code's configuration, ${p.dir}, holds a sign-in (.credentials.json), so a round there would not be free of your Claude credentials. Remove that file (sign out with that folder), then start the round again.`,
     'provider.notFound': (p) => `There is no reserve provider "${p.name}" in config.json.`,
     'task.roundFailed': (p) =>
       [
@@ -477,6 +479,8 @@ const errors = defineCatalogue<ErrorMessages>({
     'server.secretTooShort': (p) => `El secreto de acceso de ${p.file} es demasiado corto o tiene más de una línea: necesita al menos ${p.min} caracteres en una línea.`,
     'codex.serverMode': () => 'Codex está apagado mientras briefstack funciona en modo servidor.',
     'provider.keyUnreadable': (p) => `No se puede leer la clave del proveedor de reserva "${p.name}" en ${p.file}: el fichero debe existir y tener la clave en una línea.`,
+    'provider.configDirSignedIn': (p) =>
+      `La carpeta donde las rondas de proveedor de reserva guardan la configuración de Claude Code, ${p.dir}, tiene una sesión iniciada (.credentials.json), así que una ronda ahí no estaría libre de tus credenciales de Claude. Quita ese fichero (cierra la sesión con esa carpeta) y vuelve a empezar la ronda.`,
     'provider.notFound': (p) => `No hay ningún proveedor de reserva "${p.name}" en config.json.`,
     'task.roundFailed': (p) =>
       [
