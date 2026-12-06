@@ -1351,6 +1351,8 @@ describe('phase 12 real check (check-build-reserve): a build that goes on with a
     // Claude Code's configuration folder: briefstack's own in the temp home, with no sign-in (step 43, part C).
     expect(script).toContain('const configDir = providerConfigDir(box.home);');
     expect(script).toContain('shapes.every((shape) => shape.configDir === configDir) && !signedIn');
+    // And Claude Code did use it: the round's session is there (review of step 43, I1).
+    expect(script).toContain("verdict('3. Claude Code used that folder (it wrote there)', written.length > 0");
     // BY CONFIG is neither a pass nor a failure: it does not touch `ok`.
     const byConfig = script.slice(script.indexOf('const byConfig = '), script.indexOf('};', script.indexOf('const byConfig = ')));
     expect(byConfig).not.toContain('ok');

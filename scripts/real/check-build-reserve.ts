@@ -25,7 +25,7 @@
 //      failure (phase 12, step 43);
 //      Claude Code's configuration folder of each round is briefstack's own
 //      (`<temp home>/providers/claude-config`), not yours with the plan's
-//      `/login`, and holds no sign-in (step 43);
+//      `/login`, holds no sign-in, and Claude Code wrote there (step 43);
 //   4. tokens were counted for each card (the SDK's count);
 //   5. the key is in no API answer, no line the server printed, and no file
 //      of the temp home or the project;
@@ -224,6 +224,9 @@ try {
     () => false,
   );
   verdict('3. a provider round uses briefstack\'s own Claude Code folder, which holds no sign-in', shapes.length > 0 && shapes.every((shape) => shape.configDir === configDir) && !signedIn, `${JSON.stringify([...new Set(shapes.map((shape) => shape.configDir ?? null))])}${signedIn ? `, ${CREDENTIALS_FILE} found in it` : ''}`);
+  // What was asked is not what Claude Code did: a round keeps its session, so the folder it used is not empty (review of step 43, I1).
+  const written = await readdir(configDir).catch(() => [] as string[]);
+  verdict('3. Claude Code used that folder (it wrote there)', written.length > 0, JSON.stringify(written.slice(0, 10)));
   const envNote = await g(['show', `refs/heads/${done.branch}:notes/env.txt`]).catch(() => undefined);
   console.log(`   notes/env.txt on the build's branch: ${JSON.stringify(envNote ?? null)}`);
   if (envNote === undefined) notControlled('3. whether the token is in an approved command\'s environment', 'the card did not run the command (the model), so nothing was written');
