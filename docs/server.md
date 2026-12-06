@@ -253,9 +253,9 @@ provider's guide.
     {
       "name": "openrouter",
       "baseUrl": "https://openrouter.ai/api",
-      "model": "anthropic/claude-sonnet-5[1m]",
+      "model": "some-vendor/some-model:free",
       "keyFile": "/home/briefstack/secrets/openrouter.key",
-      "note": "Billed per use; an intermediary: OpenRouter and the model's provider see the cards."
+      "note": "A free model (rate-limited); an intermediary: OpenRouter and the model's provider see the cards."
     },
     {
       "name": "deepseek",
@@ -274,6 +274,52 @@ provider's guide.
   ]
 }
 ```
+
+**In the hardened container of this guide, a reserve provider also needs
+`"providerSubprocessScrub": false` in the same `config.json`**: without
+bubblewrap Claude Code does not start a provider's round otherwise, and
+with it off the round's approved commands see the key ("The credential
+scrub and a hardened container", below).
+
+**The OpenRouter entry above uses a free model** (a model ID ending in
+`:free`). Pick one on
+[openrouter.ai/models?supported_parameters=tools](https://openrouter.ai/models?supported_parameters=tools):
+it must support tool calling, as every round of Claude Code uses tools
+(OpenRouter's [tool calling](https://openrouter.ai/docs/features/tool-calling)
+page: "You can find models that support tool calling by filtering on
+openrouter.ai/models?supported_parameters=tools"). What OpenRouter's
+pages say, read 2026-12-06, the first three from its
+[limits](https://openrouter.ai/docs/api-reference/limits) page:
+
+- "If you're using a free model variant (with an ID ending in `:free`),
+  the following limits apply": 20 requests per minute, and 50 requests per
+  day with less than 10 credits purchased (all time), 1000 a day with at
+  least 10. A round of Claude Code makes a request for each of the
+  model's turns, so 50 a day can run out within a few cards (not measured
+  here).
+- "If your account has a negative credit balance, you may see `402`
+  errors, including for free models."
+- "On free variants, purchase at least 10 credits to raise your daily
+  limit, or switch to the paid variant of the model, which has no
+  platform-level request cap."
+- OpenRouter's [Claude Code guide](https://openrouter.ai/docs/guides/guides/claude-code-integration)
+  does not mention free models, and warns that "Claude Code is optimized
+  for Anthropic models and may not work correctly with other providers":
+  a free model may fail a card where Claude would not, and that card then
+  waits for you.
+
+Two notes of ours: Claude Code may print an `unrecognized_model` notice
+on stderr for a model name it does not know (seen with one free model,
+whose round went on); and a free model is not a free provider: these
+pages do not say what the model's provider does with the prompts, so
+check the model's page and OpenRouter's privacy settings before sending a
+project's code there.
+
+**The paid alternative** is an Anthropic model through OpenRouter, billed
+per use: for example `"model": "anthropic/claude-sonnet-5[1m]"`, with
+OpenRouter's privacy and provider settings allowing only Anthropic (below).
+Set the key's spending cap in OpenRouter's console either way (`0` while
+you use only free models).
 
 - `name`: lowercase letters, digits and `-`, unique. `baseUrl`: `https://`
   only. `model`: the model a round uses (and the opus, sonnet and fable
@@ -331,8 +377,8 @@ provider's guide.
   mode needs a Claude model): briefstack's task guard and the build's exact
   list of commands decide every call, as always. The build's page shows which
   provider each card ran on, next to its tokens.
-- **A provider is paid per use and sees the code, the prompts and the command
-  output of the cards it runs.** Set a spending cap in its console.
+- **A provider may be paid per use, and sees the code, the prompts and the
+  command output of the cards it runs.** Set a spending cap in its console.
 
 ### The credential scrub and a hardened container
 
