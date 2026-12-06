@@ -8449,7 +8449,7 @@ join a conflict in the shared file, its task open); production unchanged
 
 ## Phase 12: H0 (2026-11-26, SDK 0.3.286, git 2.55, Windows 11)
 
-The five points of [BRIEF-phase-12.md](BRIEF-phase-12.md) §6, checked
+The five points of [BRIEF-phase-12.md](history/BRIEF-phase-12.md) §6, checked
 before the plan. No real session, no provider call and no key read: the
 code in the repo, a probe of the pages at phone width over the fakes
 (`tests/screenshots/narrow.shots.ts`, outputs outside the repo), and the
@@ -8709,7 +8709,7 @@ page asks for the access secret; until device sessions exist (M2) every
 
 Phase 12 runs unattended (BRIEF-phase-12.md, §8; the user's authorisation
 of 2026-11-26). Each doubt is settled with the most conservative option and
-recorded here; the design is in [PLAN-phase-12.md](PLAN-phase-12.md), §1.
+recorded here; the design is in [PLAN-phase-12.md](history/PLAN-phase-12.md), §1.
 The brief's defaults 4 to 11 are kept, with these readings:
 
 - **4. Server mode:** a flag (`--server`), not an environment variable, so

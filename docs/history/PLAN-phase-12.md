@@ -1,7 +1,7 @@
 # briefstack — Phase 12 plan: a server mode for the user's home server, and reserve providers for builds
 
 Plan for [BRIEF-phase-12.md](BRIEF-phase-12.md). H0 is in
-[decisions.md](decisions.md), "Phase 12: H0", with sources and dates; this
+[decisions.md](../decisions.md), "Phase 12: H0", with sources and dates; this
 plan follows from it. Work happens on `main`, from the brief's commit
 `aec3342` (the tag `phase-12-start` was refused to the session; the user
 creates it on `0442ed3`). Small commits, one concern each; build, lint,

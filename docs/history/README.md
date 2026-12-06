@@ -2,10 +2,10 @@
 
 How briefstack was built, phase by phase, up to `v1.0.0`, then to
 `v1.1.0` (the two backlog passes and phases 7 to 9), to `v1.2.0`
-(phase 10) and to `v1.3.0` (phase 11). These files are kept
-as they were, links aside; the current docs are one folder up, the decisions behind
-them are in [decisions.md](../decisions.md) and open work is in
-[IDEAS.md](../IDEAS.md).
+(phase 10), to `v1.3.0` (phase 11) and to `v1.4.0` (phase 12). These
+files are kept as they were, links aside; the current docs are one folder
+up, the decisions behind them are in [decisions.md](../decisions.md) and
+open work is in [IDEAS.md](../IDEAS.md).
 
 | File or folder | What it is |
 |---|---|
@@ -36,6 +36,8 @@ them are in [decisions.md](../decisions.md) and open work is in
 | [PLAN-phase-10.md](PLAN-phase-10.md) | Phase 10 plan, status and real-check results. |
 | [BRIEF-phase-11.md](BRIEF-phase-11.md) | Phase 11 requirements: the build's board, and cards run in parallel. |
 | [PLAN-phase-11.md](PLAN-phase-11.md) | Phase 11 plan, status and real-check results. |
+| [BRIEF-phase-12.md](BRIEF-phase-12.md) | Phase 12 requirements: a server mode for a home server, through Tailscale, and reserve providers for builds. |
+| [PLAN-phase-12.md](PLAN-phase-12.md) | Phase 12 plan, status and real-check results. |
 | [design/audit.md](design/audit.md) | The UI audit before the UI pass (U0). |
 | [design/before-after.md](design/before-after.md) | Six screens before and after the UI pass. |
 | `design/before-after/` | The pictures of that comparison. |

@@ -1271,7 +1271,7 @@ plan is [PLAN-phase-11.md](history/PLAN-phase-11.md); the decisions are in
 
 What phase 12 (briefstack in a container on a home server, through
 Tailscale, with reserve providers) leaves open. The plan is
-[PLAN-phase-12.md](PLAN-phase-12.md); the decisions are in
+[PLAN-phase-12.md](history/PLAN-phase-12.md); the decisions are in
 [decisions.md](decisions.md), "Phase 12" and "Decisiones sin Dani (fase
 12)".
 
