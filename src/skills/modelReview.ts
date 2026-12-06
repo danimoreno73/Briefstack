@@ -183,6 +183,7 @@ export async function modelReview(reviewer: SkillModelReviewer | undefined, inpu
     return { state: answer.harmful ? 'flagged' : 'clear', reason: redactSecretLines(answer.reason), model: SKILL_REVIEW_MODEL, at, ...partial };
   } catch (error) {
     const detail = hideAbsolutePaths(redactSecretLines(error instanceof Error ? error.message : String(error)));
-    return { state: 'failed', reason: `The review failed: ${detail}`.slice(0, 500), model: SKILL_REVIEW_MODEL, at, ...partial };
+    // Room for Claude Code's exit code and last stderr lines (phase 12, step 44; was 500).
+    return { state: 'failed', reason: `The review failed: ${detail}`.slice(0, 2400), model: SKILL_REVIEW_MODEL, at, ...partial };
   }
 }

@@ -312,7 +312,7 @@ function VersionSummary({ version }: { version: SkillVersionView }) {
         </Note>
       )}
       <Note tone={modelTone} title={`${t.skillModelTitle}: ${t.skillModelState(version.model.state)}`} testId="skill-model">
-        {version.model.reason}
+        <span class="keep-lines">{version.model.reason}</span>
       </Note>
       {cut.length > 0 && (
         <Note tone="warn" title={t.skillModelPartialTitle} testId="skill-model-partial">

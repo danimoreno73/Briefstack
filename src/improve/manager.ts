@@ -73,6 +73,8 @@ export interface ImprovementManagerOptions {
 
 const OPEN_STATES: readonly ProposalStatus[] = ['ready', 'rejected', 'failed'];
 const MAX_DENIALS = 50;
+/** A failed session's reason as kept: room for Claude Code's exit code and last stderr lines (step 44; was 1000). */
+const MAX_SESSION_ERROR_CHARS = 2400;
 
 /** Whether this process may write `target` (a folder or a file). */
 async function writable(target: string): Promise<boolean> {
@@ -318,7 +320,7 @@ export class ImprovementManager {
     Object.assign(round, { denials: live.denials, ...(live.text === undefined ? {} : { text: live.text }), endedAt: this.stamp() });
     if (outcome.kind !== 'ended') {
       round.outcome = outcome.kind === 'stopped' ? 'interrupted' : 'failed';
-      if (outcome.kind === 'failed') round.error = this.redact(outcome.error).slice(0, 1000);
+      if (outcome.kind === 'failed') round.error = this.redact(outcome.error).slice(0, MAX_SESSION_ERROR_CHARS);
       record.status = 'failed';
       record.error = outcome.kind === 'stopped' ? 'The session was stopped before it finished.' : `The session failed: ${round.error ?? ''}`;
       await this.save(record);

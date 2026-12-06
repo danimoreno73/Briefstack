@@ -7,8 +7,11 @@ import type { DiffHunk } from '../chat/types.js';
 import { resolveHome, type PathEnv } from '../config/index.js';
 import { findClaudeExecutable } from '../creation/claudeBinary.js';
 import { killProcessTree, spawnTracked, type TrackedSpawn } from '../creation/processTree.js';
+import { ClaudeProcessWatch } from '../creation/processWatch.js';
 import { cleanEnvironment } from '../creation/sdkRunner.js';
 import { filterKnownSdkWarnings } from '../creation/sdkWarnings.js';
+import { formatError } from '../i18n/errors.js';
+import { roundFailedError } from '../tasks/roundFailure.js';
 
 /**
  * The safety notice of a proposal: after the validators pass, a cheap model
@@ -143,23 +146,42 @@ export async function runToolFreeReview(deps: SdkSafetyReviewerDeps, systemPromp
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), deps.timeoutMs ?? TIMEOUT_MS);
   const tracked = (deps.tracked ?? (() => spawnTracked((pid) => killProcessTree(pid))))();
+  // Claude Code's stderr and exit (phase 12, step 44): a full pipe would block it, and its errors would not say why.
+  const watch = new ClaudeProcessWatch();
   let q: Query | undefined;
+  let initSeen = false;
+  /** An error raised here, said as it is (not Claude Code's process failing). */
+  let own: Error | undefined;
   try {
     const { env } = cleanEnvironment(pathEnv.env, resolveHome(pathEnv));
     filterKnownSdkWarnings();
     q = (deps.query ?? (sdkQuery as QueryFn))({
       prompt,
-      options: buildSafetyOptions({ cwd, executable, env, abortController: abort, spawn: (options) => tracked.spawn(options), systemPrompt }),
+      options: buildSafetyOptions({ cwd, executable, env, abortController: abort, spawn: (options) => watch.watch(tracked.spawn(options)), systemPrompt }),
     });
     for await (const message of q) {
-      if (message.type === 'system' && message.subtype === 'init' && (message.tools ?? []).length > 0) {
-        throw new Error(`The review was offered tools: ${(message.tools ?? []).join(', ')}`);
+      if (message.type === 'system' && message.subtype === 'init') {
+        if ((message.tools ?? []).length > 0) throw (own = new Error(`The review was offered tools: ${(message.tools ?? []).join(', ')}`));
+        initSeen = true;
       }
       if (message.type === 'result') {
         return 'result' in message && typeof message.result === 'string' ? message.result : undefined;
       }
     }
     return undefined;
+  } catch (error) {
+    // briefstack's own errors, the review's time limit and anything before Claude Code started are said as they were.
+    if (error === own || abort.signal.aborted || !watch.started) throw error;
+    // Claude Code's process failed: its exit code and the last lines of its stderr, redacted.
+    await watch.settled();
+    const reason = roundFailedError({
+      message: error instanceof Error ? error.message : String(error),
+      init: initSeen,
+      stderr: watch.stderr.value(),
+      secrets: [],
+      ...(watch.exit === undefined ? {} : { exit: watch.exit }),
+    });
+    throw new Error(formatError(reason, 'en'), { cause: error });
   } finally {
     clearTimeout(timer);
     try {

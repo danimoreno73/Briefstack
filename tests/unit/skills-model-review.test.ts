@@ -159,6 +159,13 @@ describe('modelReview', () => {
     expect(await modelReview(undefined, md(''), now)).toMatchObject({ state: 'unavailable', at: '2026-10-24T10:00:00.000Z' });
   });
 
+  it('keeps a failed review\'s whole reason, its last stderr line included (step 44)', async () => {
+    const reason = ['Claude Code\'s session failed: exited with code 3', 'Exit code: 3.', 'The last lines Claude Code wrote to stderr:', ...Array.from({ length: 19 }, (_, i) => `line ${i} ${'x'.repeat(50)}`), 'FATAL: the last line'].join('\n');
+    expect(reason.length).toBeGreaterThan(500);
+    const failed = await modelReview(new FakeSkillReviewer(() => new Error(reason)), md(''), now);
+    expect(failed).toMatchObject({ state: 'failed', reason: `The review failed: ${reason}` });
+  });
+
   it('gives the reviewer only what fits and says which files were cut or left out', async () => {
     const reviewer = new FakeSkillReviewer();
     const input: SkillReviewInput = { files: [{ path: 'SKILL.md', kind: 'markdown', text: 'x'.repeat(MAX_FILE_CHARS + 1) }, { path: 'a.sh', kind: 'script', text: 'echo' }] };

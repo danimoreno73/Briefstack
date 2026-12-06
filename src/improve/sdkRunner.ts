@@ -3,8 +3,11 @@ import { z } from 'zod';
 import { resolveHome, type PathEnv } from '../config/index.js';
 import { findClaudeExecutable } from '../creation/claudeBinary.js';
 import { killProcessTree, spawnTracked, type TrackedSpawn } from '../creation/processTree.js';
+import { ClaudeProcessWatch } from '../creation/processWatch.js';
 import { cleanEnvironment } from '../creation/sdkRunner.js';
 import { filterKnownSdkWarnings } from '../creation/sdkWarnings.js';
+import { formatError } from '../i18n/errors.js';
+import { roundFailedError } from '../tasks/roundFailure.js';
 import { ALLOWLIST_TEXT } from './allowlist.js';
 import { IMPROVE_BUILTIN_TOOLS, improveCanUseTool, improveGuardHook, type ImproveGuardRules } from './guard.js';
 import { improveGuardSettings } from './guardCommand.js';
@@ -142,6 +145,8 @@ export class SdkImprovementRunner implements ImprovementRunner {
     const { pathEnv } = this.deps;
     const abort = new AbortController();
     const tracked = (this.deps.tracked ?? (() => spawnTracked((pid) => killProcessTree(pid))))();
+    // Claude Code's stderr and exit (phase 12, step 44): a full pipe would block it, and its errors would not say why.
+    const watch = new ClaudeProcessWatch();
     let stopped = false;
     let q: Query | undefined;
     let submission: Submission | undefined;
@@ -165,9 +170,12 @@ export class SdkImprovementRunner implements ImprovementRunner {
     });
 
     const run = async (): Promise<ImproveRunOutcome> => {
+      let initSeen = false;
+      /** An error the runner raised itself, said as it is (not Claude Code's process failing). */
+      let own: Error | undefined;
       try {
         const executable = (this.deps.findExecutable ?? (() => findClaudeExecutable({ env: pathEnv.env, platform: process.platform, homedir: pathEnv.homedir })))();
-        if (executable === undefined) throw new Error('Claude Code was not found.');
+        if (executable === undefined) throw (own = new Error('Claude Code was not found.'));
         const { env } = cleanEnvironment(pathEnv.env, resolveHome(pathEnv));
         start.emit({ kind: 'status', status: 'starting' });
         filterKnownSdkWarnings();
@@ -180,7 +188,7 @@ export class SdkImprovementRunner implements ImprovementRunner {
             rules,
             mcpServer: server,
             abortController: abort,
-            spawn: (spawnOptions) => tracked.spawn(spawnOptions),
+            spawn: (spawnOptions) => watch.watch(tracked.spawn(spawnOptions)),
             pathEnv,
           }),
         });
@@ -190,7 +198,8 @@ export class SdkImprovementRunner implements ImprovementRunner {
             // The closed tool list must hold.
             const allowed = new Set<string>([...IMPROVE_BUILTIN_TOOLS, SUBMIT_PROPOSAL_TOOL]);
             const extra = (message.tools ?? []).filter((name) => !allowed.has(name));
-            if (extra.length > 0) throw new Error(`The improvement session was offered tools it must not have: ${extra.join(', ')}`);
+            if (extra.length > 0) throw (own = new Error(`The improvement session was offered tools it must not have: ${extra.join(', ')}`));
+            initSeen = true;
             start.emit({ kind: 'status', status: 'running' });
           }
           const text = lastText(message);
@@ -201,7 +210,13 @@ export class SdkImprovementRunner implements ImprovementRunner {
         return submission === undefined ? { kind: 'ended' } : { kind: 'ended', submission };
       } catch (error) {
         if (stopped) return { kind: 'stopped' };
-        return { kind: 'failed', error: error instanceof Error ? error.message : String(error) };
+        const message = error instanceof Error ? error.message : String(error);
+        if (error === own || !watch.started) return { kind: 'failed', error: message };
+        // Claude Code's process failed: its exit code and the last lines of its stderr, redacted (in English, as
+        // every other line of a proposal's record).
+        await watch.settled();
+        const reason = roundFailedError({ message, init: initSeen, stderr: watch.stderr.value(), secrets: [], ...(watch.exit === undefined ? {} : { exit: watch.exit }) });
+        return { kind: 'failed', error: formatError(reason, 'en') };
       } finally {
         try {
           q?.close();

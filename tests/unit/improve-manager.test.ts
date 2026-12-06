@@ -453,6 +453,17 @@ describe('ImprovementManager', { timeout: 60_000 }, () => {
     expect(await codeOf(m.approve(id, (await m.get(id)).head ?? ''))).toBe('improve.wrongState');
   });
 
+  it('keeps a failed session\'s whole reason, its last stderr line included (step 44)', async () => {
+    const reason = [`Claude Code's session failed: ${'m'.repeat(300)}`, 'Exit code: 3.', 'The last lines Claude Code wrote to stderr:', ...Array.from({ length: 19 }, (_, i) => `line ${i} ${'x'.repeat(50)}`), 'FATAL: the last line'].join('\n');
+    expect(reason.length).toBeGreaterThan(1000);
+    const { manager: m } = await open({ rounds: [{ fail: reason }] });
+    const { id } = await m.prepare('x');
+    const view = await settled(id);
+    expect(view.status).toBe('failed');
+    expect(view.rounds[0]?.error).toBe(reason);
+    expect(view.error).toBe(`The session failed: ${reason}`);
+  });
+
   it('runs one session at a time, and a restart marks an interrupted one failed', async () => {
     const { manager: m } = await open({ rounds: [{ hold: true }] });
     const { id } = await m.prepare('x');

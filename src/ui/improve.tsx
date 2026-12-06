@@ -512,7 +512,7 @@ function ProposalBody({ page, reload }: { page: ProposalPage; reload: () => void
       <div class="page">
         {proposal.error !== undefined && (
           <Note tone="danger" role="alert" testId="proposal-error">
-            {proposal.error}
+            <span class="keep-lines">{proposal.error}</span>
           </Note>
         )}
         <div class="cols">
@@ -583,7 +583,7 @@ function ProposalBody({ page, reload }: { page: ProposalPage; reload: () => void
                 </ul>
               )}
               {proposal.safety !== undefined && proposal.safety.state !== 'flagged' && (
-                <p class="t-small muted" data-testid="safety" data-state={proposal.safety.state}>
+                <p class="t-small muted keep-lines" data-testid="safety" data-state={proposal.safety.state}>
                   {proposal.safety.state === 'clear' ? t.safetyClear(proposal.safety.model) : t.safetyUnavailable(proposal.safety.reason)}
                 </p>
               )}
