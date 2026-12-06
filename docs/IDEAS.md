@@ -1275,19 +1275,25 @@ Tailscale, with reserve providers) leaves open. The plan is
 [decisions.md](decisions.md), "Phase 12" and "Decisiones sin Dani (fase
 12)".
 
-- **Not shown for real yet.** The access check (no model) passed inside
-  the container and through the tailnet name from another machine on
-  2026-11-28: refusals, the cookie, the devices, a stream ended by
-  revoking its own device. Still to see: a build whose cards go on with a
-  reserve provider (the second real check, waiting for a provider's key);
-  whether Claude Code sends a `[1m]` model name to a provider as written
-  or strips the suffix; a provider handling every tool call of a round;
-  that `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` keeps `ANTHROPIC_AUTH_TOKEN` out
-  of an approved command (the second check looks, where bubblewrap runs;
-  not on the server, where the scrub is off: below); the plan usage read
-  with a `setup-token` token; auto-resume after a real restart of the
-  container; the pages on a real phone; the sign-in lockout (the access
-  check's `--lockout` was not run).
+- **Not shown for real yet.** Phase 12 was accepted on the access check
+  (no model, 2026-11-28, inside the container and through the tailnet
+  name) and the reserve build check (2026-12-06, OpenRouter with a free
+  model, scrub off: two cards on the provider, applied to the build's
+  branch, the key nowhere); decisions.md, "Phase 12: accepted". Still to
+  see: whether Claude Code sends a `[1m]` model name to a provider as
+  written or strips the suffix; that `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`
+  keeps `ANTHROPIC_AUTH_TOKEN` out of an approved command (the check looks
+  where bubblewrap runs; not on the server, where the scrub is off: below);
+  the build planner, a real usage reading and a build going from Claude to
+  a provider and back at the threshold (the check forces the reading and
+  uses a fixed board); a provider's fix round or redo; a missing key file
+  pausing a build; the final apply of a build that ran on a provider;
+  `buildSlotsCap`; creations, the chat, tasks and improvements in server
+  mode; DeepSeek, Kimi and a paid model; the scrub on macOS and Windows;
+  the plan usage read with a `setup-token` token; auto-resume after a real
+  restart of the container; the pages on a real phone; the sign-in lockout
+  (the access check's `--lockout` was not run); the access check again on
+  the accepted commit (it ran on `fb43616`).
 - **Two `briefstack web` on the same home** recover each other's builds
   (phase 9's `recover()`), and now auto-resume them too. One server per
   home is assumed, not enforced. Step 40.

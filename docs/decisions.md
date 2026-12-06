@@ -9279,3 +9279,125 @@ the provider's address?
 - Review: the user's `CLAUDE_CONFIG_DIR` replaced in a provider's round is
   not listed in the status event's "not passed to Claude Code"; it is said
   here and in server.md.
+
+## Phase 12: accepted (2026-12-06)
+
+**The user's decision (2026-12-06):** phase 12 is accepted, on the real
+checks below, run by the user inside the hardened container of the home
+server (Linux), with `"providerSubprocessScrub": false` for the last ones.
+The user created the tag `phase-12-done` on `80c21e4`, the commit the
+last checks ran on.
+
+**The scrub, as decided** ("Phase 12: the user's decisions" above,
+server.md §7): where Claude Code's credential scrub cannot run (Linux
+without bubblewrap, as in a hardened container), provider rounds run
+without it only through an explicit option, `"providerSubprocessScrub":
+false`, written by hand and shown in red on Settings and the build's start
+page; its approved commands then see the provider's key. Accepted because
+those commands run as the same user, which can read the key file anyway,
+the key has a spending cap, and the container reaches only an outbound
+allowlist.
+
+**The server access check** (`scripts/real/check-server-access.ts`, no
+model; 2026-11-28, on `fb43616`): run twice, inside the container and from
+another computer through the tailnet's HTTPS name, every verdict that ran
+PASS (23 each), none FAIL or NOT CONTROLLED; the attempt limit (its 8th
+point, `--lockout`) was not run. Health answers and the state says
+server mode; `/api` without a session, with a per-start token header, or
+under another `Host` is refused; a wrong secret and a sign-in from another
+origin are refused; the right secret signs the device in with a
+`__Host-` cookie that is `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`
+and has no `Domain`, and no answer body holds a token; with the cookie
+`/api` answers, the state says signed in and the device is in the list as
+the current one; Codex is off in server mode; a stream opens, and
+revoking the device clears its cookie, ends its stream within 10 s and
+refuses the cookie afterwards; a second sign-in works and signing out
+refuses the old cookie; no answer of the server holds the secret.
+
+**The reserve build check, run twice, and the diagnosis between**
+(`scripts/real/check-build-reserve.ts`, OpenRouter with a free model):
+
+- 2026-12-03, on `efcf4d7`: both cards' rounds failed before Claude Code's
+  `init` (cards waiting, tokens 0: two FAIL), for a reason that was not
+  kept; the security points that could be checked passed, and the one on
+  the approved command's environment was NOT CONTROLLED, as no command
+  ran. Step 42 made a failed round keep its reason and added
+  `scripts/real/diagnose-provider-round.ts` ("Phase 12: a reserve round
+  that fails").
+- The diagnosis, 2026-12-05, on `7c792f7` (`--provider openrouter
+  --claude`): the round on Claude worked (init, `success`, exit 0); each
+  of the nine variants on OpenRouter failed before `init`, exit 1, with
+  the same stderr line: Claude Code would not start without bubblewrap
+  for the credential scrub, which the hardened container cannot run. Hence
+  the option `providerSubprocessScrub` (step 43).
+- The diagnosis again, 2026-12-06, on `80c21e4`, scrub off: the round as a
+  build runs it worked on Claude (permission mode `auto`) and on
+  OpenRouter (permission mode `default`): init, `success`, exit 0, the
+  answer asked for. Its only stderr line was Claude Code's
+  `[claude-code:unrecognized_model]` notice about the provider's model
+  name.
+- 2026-12-06, on `80c21e4`, scrub off: 20 verdicts, 19 PASS and one
+  `BY CONFIG`, as expected, none FAIL or NOT CONTROLLED:
+  - 1: the status check finds the key file and the address answers, the
+    key not checked;
+  - 2: the build started with the reserve and ran to its end on its own;
+    both cards ran on the provider and were applied to the build's branch;
+    every round records the provider; every session the runner started was
+    the provider's (no Claude session); each round asked for the
+    provider's model in permission mode `default`;
+  - 3: no Anthropic credential of the user's in a provider round; the
+    scrub as `config.json` asks (`0`); `ANTHROPIC_API_KEY` set and empty;
+    each round used briefstack's own Claude Code folder of the temp home,
+    which holds no sign-in, and Claude Code wrote there; `BY CONFIG`: the
+    approved command of card 1 saw `ANTHROPIC_AUTH_TOKEN` set in its
+    environment, as the option off allows;
+  - 4: tokens were counted for each card (10626 and 9588 without cache);
+  - 5: the key is in no API answer, no line the server printed, and no
+    file of the temp home or the project (the user also found it nowhere
+    in the kept sandbox, removed since);
+  - 6: nothing reached `main`, and no process of the sandbox was left once
+    the server stopped.
+
+**Not covered in real** (unit, flow and e2e tests only): the sign-in
+attempt limit (`--lockout` not run); the access check on the accepted
+commit (it ran on `fb43616`; `busy` in `/api/health` and the provider
+code changed since); the pages on a real phone (the access check drives
+the API); the build planner, a real usage reading and a build that goes
+from Claude to the provider and back at the threshold (the check forces
+the reading over it and uses a fixed board); the plan usage read with a
+`setup-token` token; a provider's fix round or redo; a missing key file
+pausing a build; `buildsAutoResume` after a real restart, and
+`buildSlotsCap`; the final apply of a build that ran on a provider;
+creations, the chat, tasks and improvements in server mode; DeepSeek and
+Kimi; a paid model; whether Claude Code sends a `[1m]` model name to a
+provider as written (the check's model had none); the scrub on (with
+bubblewrap, or on macOS and Windows, where it is expected to need nothing
+more). Open in `IDEAS.md` §12. Not covered by any test either, and
+accepted: a `/login` kept in the macOS Keychain for the provider rounds'
+own folder is not seen (step 43, part C). The Claude Code version on the
+server is not in the checks' output (2.1.332 at the first diagnosis).
+
+**What else the acceptance rests on:** the container's hardening, its
+outbound allowlist, Tailscale and the provider's spending cap are set up
+by the user outside briefstack (server.md §1, §2 and §8); briefstack's
+part is server mode, device sessions, reserve providers and the scrub's
+option.
+
+## Phase 12: server.md's OpenRouter example (step 44, 2026-12-06)
+
+The example now uses a free model (an ID ending in `:free`, written as a
+placeholder, not the one of the check), with what OpenRouter documents
+about it, read 2026-12-06: its
+[limits](https://openrouter.ai/docs/api-reference/limits) page (20
+requests a minute; 50 a day under 10 credits purchased, 1000 from 10; with
+a negative balance "you may see `402` errors, including for free models")
+and its
+[tool calling](https://openrouter.ai/docs/features/tool-calling) page
+(the `supported_parameters=tools` filter). The model must support tools:
+the [Claude Code guide](https://openrouter.ai/docs/guides/guides/claude-code-integration)
+does not say so, nor mention free models; every Claude Code round sends
+tools. None of these pages says what a free model's provider does with
+the prompts (OpenRouter's privacy policy was not read); server.md says to
+check the model's page and OpenRouter's privacy settings. The Anthropic model is the paid
+alternative, and server.md now says, next to the example, that the
+hardened container also needs `"providerSubprocessScrub": false`.

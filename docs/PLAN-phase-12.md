@@ -15,7 +15,7 @@ the user is in decisions.md, "Decisiones sin Dani (fase 12)".
 
 ## 0. Status
 
-Updated 2026-11-28.
+Updated 2026-12-06.
 
 | # | Milestone | State |
 |---|---|---|
@@ -26,8 +26,10 @@ Updated 2026-11-28.
 | M4 | Reserve providers: configuration, status check, a provider's session environment, the build's choice at the threshold, provider and tokens per card | done (`e571810..bfe8789`; review: fit with reservations, fixes in `44e6d13`, `bfe8789`) |
 | M5 | Builds resume by themselves after a restart (setting), and the cap on slots (setting) | done (`78e1d7c`, `f23a27d`; review: not fit, one blocking finding, fixes in `fc2c563`; a Linux-only intermittent of the scheduler test made to name each card's state in `4e1af0e`) |
 | M6 | Docs (`docs/server.md`, README, `docs/api.md`, CHANGELOG) and two real checks prepared, not run | done (review before the commit: fit with reservations, its fixes in the same commits) |
-| Real | The real checks, run by the user inside the container | to do |
-| Accepted | The user's acceptance | to do |
+| After M6 | What the real checks turned up, done before the acceptance | done (`fb43616..80c21e4`, CI green on the three systems at each step, last run 47596586832): OpenRouter, the `[1m]` marker and `busy` in `/api/health` (step 41, decisions.md "Phase 12: OpenRouter, DeepSeek's `[1m]` and the brief's copy"); a failed round says why, and a diagnosis script (step 42, "Phase 12: a reserve round that fails"); the credential scrub as an option, stderr read in creations and the chat, and provider rounds without the plan's sign-in (step 43, "Phase 12: the user's decisions") |
+| Real | The real checks, run by the user inside the container | done: the server access check, every verdict that ran PASS, the attempt limit not run (2026-11-28, on `fb43616`, inside the container and through the tailnet); the reserve build check on OpenRouter, 19 PASS and one `BY CONFIG` as expected (2026-12-06, on `80c21e4`, after a first run on `efcf4d7` whose rounds failed and two diagnosis runs); decisions.md "Phase 12: accepted" |
+| Accepted | The user's acceptance | accepted (2026-12-06): the user created the tag `phase-12-done` on `80c21e4`, the commit the last checks ran on |
+| After the tag | Step 44 | improvements read Claude Code's stderr (`7588ff3..e1dc04f`, decisions.md "Improvements read Claude Code's stderr (step 44)"); server.md's OpenRouter example with a free model; this acceptance in the docs; version 1.4.0 |
 
 ## 1. Design decisions taken from H0
 
