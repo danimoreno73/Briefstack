@@ -1348,6 +1348,9 @@ describe('phase 12 real check (check-build-reserve): a build that goes on with a
     expect(script).toContain("shapes.every((shape) => shape.scrub === (scrub ? '1' : '0'))");
     expect(script).toContain("else if (scrub) verdict('3. the token is not in an approved command\\'s environment (Claude Code\\'s scrub)', envNote.trim() === 'ANTHROPIC_AUTH_TOKEN set: no'");
     expect(script).toContain('else byConfig(\'3. whether the token is in an approved command\\\'s environment: not checked, config.json sets "providerSubprocessScrub": false (it may be there)\', envNote.trim());');
+    // Claude Code's configuration folder: briefstack's own in the temp home, with no sign-in (step 43, part C).
+    expect(script).toContain('const configDir = providerConfigDir(box.home);');
+    expect(script).toContain('shapes.every((shape) => shape.configDir === configDir) && !signedIn');
     // BY CONFIG is neither a pass nor a failure: it does not touch `ok`.
     const byConfig = script.slice(script.indexOf('const byConfig = '), script.indexOf('};', script.indexOf('const byConfig = ')));
     expect(byConfig).not.toContain('ok');

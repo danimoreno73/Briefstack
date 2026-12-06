@@ -23,6 +23,9 @@
 //      environment (yes or no, never the value): with the scrub on it must
 //      say no; with it off it is reported as BY CONFIG, neither a pass nor a
 //      failure (phase 12, step 43);
+//      Claude Code's configuration folder of each round is briefstack's own
+//      (`<temp home>/providers/claude-config`), not yours with the plan's
+//      `/login`, and holds no sign-in (step 43);
 //   4. tokens were counted for each card (the SDK's count);
 //   5. the key is in no API answer, no line the server printed, and no file
 //      of the temp home or the project;
@@ -46,7 +49,7 @@ import { FakeBuildPlanner } from '../../src/builds/planner.js';
 import type { UsageReading } from '../../src/builds/usage.js';
 import { configFilePath, providerScrubOf, readConfig, reserveProvidersOf, systemPathEnv, updateConfig } from '../../src/config/index.js';
 import type { QueryFn } from '../../src/creation/sdkRunner.js';
-import { readProviderKey } from '../../src/providers/env.js';
+import { CREDENTIALS_FILE, providerConfigDir, readProviderKey } from '../../src/providers/env.js';
 import { report, requireConfirmation, sandbox, startCheck } from './common.js';
 import { git, newTap, processesLeft, processesVerdict, sampleProject, startWeb, tappedQuery, waitBuild, type BuildSeen } from './tasks-common.js';
 
@@ -151,7 +154,7 @@ try {
   // Handed to the task runner, so its sessions are closed with the server, as `startWeb`'s own tapped query.
   const tapped = tappedQuery(tap);
   // What each round's options held, without values: the round's model, mode and the names of its environment.
-  const shapes: { model: string | undefined; mode: string | undefined; baseUrl: string | undefined; scrub: string | undefined; emptyApiKey: boolean; userCredentials: string[] }[] = [];
+  const shapes: { model: string | undefined; mode: string | undefined; baseUrl: string | undefined; scrub: string | undefined; configDir: string | undefined; emptyApiKey: boolean; userCredentials: string[] }[] = [];
   const query: QueryFn = (params) => {
     const options = params.options as Options;
     const env = options.env ?? {};
@@ -160,6 +163,7 @@ try {
       mode: options.permissionMode,
       baseUrl: env.ANTHROPIC_BASE_URL,
       scrub: env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB,
+      configDir: env.CLAUDE_CONFIG_DIR,
       // Set and empty, so that Claude Code never falls back to Anthropic (src/providers/env.ts).
       emptyApiKey: Object.hasOwn(env, 'ANTHROPIC_API_KEY') && env.ANTHROPIC_API_KEY === '',
       // ANTHROPIC_API_KEY set but empty is the provider round's own; a value would be yours.
@@ -213,6 +217,13 @@ try {
   // The scrub as config.json asks: 1 when on, 0 (not absent) when turned off (step 43).
   verdict(`3. the subprocess scrub as config.json asks (${scrub ? 'on: 1' : 'off: 0'})`, shapes.length > 0 && shapes.every((shape) => shape.scrub === (scrub ? '1' : '0')), JSON.stringify(shapes.map((shape) => shape.scrub ?? null)));
   verdict('3. ANTHROPIC_API_KEY is set and empty in a provider round', shapes.length > 0 && shapes.every((shape) => shape.emptyApiKey), shapes.map((shape) => (shape.emptyApiKey ? 'empty' : 'not empty or absent')).join(', '));
+  // Claude Code's configuration in briefstack's own folder, never yours with the plan's /login, and no sign-in in it (step 43).
+  const configDir = providerConfigDir(box.home);
+  const signedIn = await readFile(path.join(configDir, CREDENTIALS_FILE)).then(
+    () => true,
+    () => false,
+  );
+  verdict('3. a provider round uses briefstack\'s own Claude Code folder, which holds no sign-in', shapes.length > 0 && shapes.every((shape) => shape.configDir === configDir) && !signedIn, `${JSON.stringify([...new Set(shapes.map((shape) => shape.configDir ?? null))])}${signedIn ? `, ${CREDENTIALS_FILE} found in it` : ''}`);
   const envNote = await g(['show', `refs/heads/${done.branch}:notes/env.txt`]).catch(() => undefined);
   console.log(`   notes/env.txt on the build's branch: ${JSON.stringify(envNote ?? null)}`);
   if (envNote === undefined) notControlled('3. whether the token is in an approved command\'s environment', 'the card did not run the command (the model), so nothing was written');

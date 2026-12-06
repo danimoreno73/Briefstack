@@ -116,7 +116,7 @@ const VARIANTS: Variant[] = [
   { name: 'no-setting-sources', what: 'settingSources [] (not even the project\'s)', apply: (options) => ({ ...options, settingSources: [] }) },
   {
     name: 'temp-home',
-    what: 'an empty temporary HOME, as by hand: no sign-in, no Claude Code config',
+    what: 'an empty temporary HOME too, as by hand (since step 43 a provider round\'s Claude Code config folder is already briefstack\'s own, with no sign-in)',
     apply: (options, { tempHome }) => ({ ...options, env: { ...options.env, HOME: tempHome, ...(process.platform === 'win32' ? { USERPROFILE: tempHome } : {}) } }),
   },
   {
