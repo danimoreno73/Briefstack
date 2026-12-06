@@ -5,7 +5,7 @@ each one.
 
 ## Current state
 
-Phases 7 to 11 are done (tags `phase-7-done` … `phase-11-done`): tasks
+Phases 7 to 12 are done (tags `phase-7-done` … `phase-12-done`): tasks
 in existing projects; Codex in tasks (off by default); builds (from a
 project's brief, briefstack plans a queue of tasks and runs it unattended
 on an integration branch; the user applies the whole build at the end);
@@ -13,21 +13,26 @@ a creation that can also write a first version of the code (web app,
 `software` projects for Claude Code, chosen at the spec checkpoint), with
 an `implementer` agent that has no shell, the exact commands the user
 approved, checks and fix passes, two commits, and Codex without its shell
-when ticked; and the build's board, whose cards (area and size) run in
+when ticked; the build's board, whose cards (area and size) run in
 parallel in their own worktrees and are joined one at a time, with the
-checks run again on a joined tree and one redo. Their briefs and plans
-are in `docs/history/` (phase 8 has a brief with what changed and no
-plan); their decisions are in `docs/decisions.md`, "Phase 7" to "Phase
-11" (the closes: "Phase 7: M9 accepted, phase closed", "Phase 8: closed",
-"Phase 9: accepted", "Phase 10: accepted", "Phase 11: accepted"). What
-they leave open is in `docs/IDEAS.md` §7 to §11. Version 1.3.0 is
-prepared in `CHANGELOG.md` and `package.json`; its tag `v1.3.0` and the
-GitHub release are the user's to make.
+checks run again on a joined tree and one redo; and a server mode
+(`briefstack web --server`, in a hardened container reached through
+Tailscale, with an access secret and device sessions) with reserve
+providers that let a build go on past the usage threshold
+(`docs/server.md`; `providerSubprocessScrub` where bubblewrap cannot
+run). Their briefs and plans are in `docs/history/` (phase 8 has a brief
+with what changed and no plan); their decisions are in
+`docs/decisions.md`, "Phase 7" to "Phase 12" (the closes: "Phase 7: M9
+accepted, phase closed", "Phase 8: closed", "Phase 9: accepted", "Phase
+10: accepted", "Phase 11: accepted", "Phase 12: accepted"). What they
+leave open is in `docs/IDEAS.md` §7 to §12. Version 1.4.0 is prepared in
+`CHANGELOG.md` and `package.json`; its tag `v1.4.0` and the GitHub
+release are the user's to make.
 
-`v1.0.0`, `v1.1.0` and `v1.2.0` are published. The living backlog is
-`docs/IDEAS.md`. The briefs and plans of phases 1–11, the UI pass, the
-release and backlogs 1 and 2 are in `docs/history/` (tags `phase-1-done`
-… `phase-11-done`, `ui-done`, `v1.0.0`, `backlog-1-done`,
+`v1.0.0`, `v1.1.0`, `v1.2.0` and `v1.3.0` are published. The living
+backlog is `docs/IDEAS.md`. The briefs and plans of phases 1–12, the UI
+pass, the release and backlogs 1 and 2 are in `docs/history/` (tags
+`phase-1-done` … `phase-12-done`, `ui-done`, `v1.0.0`, `backlog-1-done`,
 `backlog-2-done`); open them only when needed. Contributors' rules are
 also in `CONTRIBUTING.md`.
 
