@@ -310,7 +310,12 @@ provider's guide.
   which holds no sign-in: your Claude plan's `/login` stays in `~/.claude`,
   out of the round's reach as a credential. Do not run `/login` with
   `CLAUDE_CONFIG_DIR` pointed at that folder: a round finding a sign-in
-  there refuses to start, saying so.
+  file (`.credentials.json`) there refuses to start, saying so (on Linux and
+  Windows; on macOS a sign-in kept in the Keychain is not seen). The folder
+  also keeps the provider rounds' sessions (the cards' code, the commands'
+  output); with `providerSubprocessScrub: false`, a command that prints its
+  environment leaves the key in them: treat the folder as you treat the key
+  file.
 - Settings lists the providers with a **Check** button: whether the key file
   exists and is not empty (by its size; it is not read) and whether the
   address answers a request sent without any key. The key itself is "not

@@ -9201,10 +9201,20 @@ the provider's address?
   directories don't keep two Claude Console sign-ins apart", concerns a
   Console sign-in without an API key, not the plan's `/login`, and the
   provider's token comes first in the order anyway.
-- The folder is made owner-only at the round's start; a
+- The folder is made at the round's start, owner-only when new where the
+  system has modes (on Windows it takes the briefstack home's
+  permissions); if it cannot be made, the round fails before any session
+  saying so (`provider.configDirUnusable`), not as Claude Code failing. A
   `.credentials.json` in it (only a `/login` run by hand with
   `CLAUDE_CONFIG_DIR` pointed there could leave one) fails the round before
-  any session (`provider.configDirSignedIn`). The user's own
+  any session (`provider.configDirSignedIn`). On macOS such a `/login`
+  goes to the Keychain, keyed to the folder, and is not seen: a deliberate
+  act, and the provider's token comes first in the order anyway.
+- The folder now keeps the provider rounds' sessions (they were in
+  `~/.claude/projects`): with the scrub off, a command that prints its
+  environment leaves the key there, as it did before in the user's folder
+  (server.md §7). Claude Code's own cleanup of old sessions applies (not
+  checked here). The user's own
   `CLAUDE_CONFIG_DIR`, if set, is replaced in a provider's round only.
   Rounds on Claude, creations, the chat and ordinary tasks keep the user's
   folder. No session resumes across rounds, so a separate folder of session
@@ -9216,5 +9226,9 @@ the provider's address?
   same user and can read the user's own folder, sign-in included, as it
   can read the key file (server.md §8).
 - `check-build-reserve.ts` checks that every provider round's
-  `CLAUDE_CONFIG_DIR` is that folder of its temp home and that it holds no
-  sign-in at the end.
+  `CLAUDE_CONFIG_DIR` is that folder of its temp home, that it holds no
+  sign-in at the end, and that Claude Code wrote there (what was asked, and
+  what it did). No real round ran in this step.
+- Review: the user's `CLAUDE_CONFIG_DIR` replaced in a provider's round is
+  not listed in the status event's "not passed to Claude Code"; it is said
+  here and in server.md.

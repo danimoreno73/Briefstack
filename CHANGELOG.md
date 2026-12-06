@@ -95,7 +95,8 @@ in `config.json` (server.md §7: its approved commands then see the key).
   provider's round runs Claude Code with its own configuration folder,
   `<briefstack home>/providers/claude-config`, which holds no sign-in: the
   plan's `/login` is not in the round, whatever the provider's address. A
-  sign-in found there stops the round (`provider.configDirSignedIn`).
+  sign-in file found there stops the round (`provider.configDirSignedIn`;
+  on Linux and Windows, not a macOS Keychain entry).
 - **Creations and the chat read Claude Code's stderr**, as task rounds do:
   a Claude Code that wrote much there could block them, and their failures
   now say the exit code and its last lines (redacted).
