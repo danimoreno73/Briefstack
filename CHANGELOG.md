@@ -91,6 +91,11 @@ in `config.json` (server.md §7: its approved commands then see the key).
   provider's key in their environment, and Settings and the build's start
   page say so. With the scrub on, a round it keeps from starting says how
   to turn it off ([docs/server.md](docs/server.md), §7).
+- **Provider rounds without the Claude plan's sign-in.** A reserve
+  provider's round runs Claude Code with its own configuration folder,
+  `<briefstack home>/providers/claude-config`, which holds no sign-in: the
+  plan's `/login` is not in the round, whatever the provider's address. A
+  sign-in found there stops the round (`provider.configDirSignedIn`).
 - **Creations and the chat read Claude Code's stderr**, as task rounds do:
   a Claude Code that wrote much there could block them, and their failures
   now say the exit code and its last lines (redacted).

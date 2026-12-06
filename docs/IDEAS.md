@@ -1340,6 +1340,13 @@ Tailscale, with reserve providers) leaves open. The plan is
   key to each request (the round gets its address and a dummy token), or a
   key file and intermediary owned by another user; not bubblewrap, which
   needs the container's seccomp and AppArmor relaxed. Step 43.
+- **The plan's sign-in is readable by a provider round's commands.** Since
+  step 43 a provider's round runs Claude Code with its own configuration
+  folder (no sign-in), as the authentication page does not say whether a
+  subscription session could reach a custom base URL. Its approved
+  commands, as the same user, can still read `~/.claude` with the plan's
+  `/login`: the risk already accepted for the key file. Another user for
+  the rounds would close both. Step 43.
 - **Improvements do not read Claude Code's stderr.** The improvement runner
   (`src/improve/sdkRunner.ts`) and its safety review (`safetyReview.ts`)
   spawn Claude Code through `spawnTracked` and never read its stderr, as

@@ -305,6 +305,12 @@ provider's guide.
   provider starts and puts the key only in that round's environment, with
   every Anthropic credential taken out. The page and the API show the
   provider's name, address, models and key file path, never the key.
+- A provider's round runs Claude Code with a configuration folder of its
+  own, `<briefstack home>/providers/claude-config` (`CLAUDE_CONFIG_DIR`),
+  which holds no sign-in: your Claude plan's `/login` stays in `~/.claude`,
+  out of the round's reach as a credential. Do not run `/login` with
+  `CLAUDE_CONFIG_DIR` pointed at that folder: a round finding a sign-in
+  there refuses to start, saying so.
 - Settings lists the providers with a **Check** button: whether the key file
   exists and is not empty (by its size; it is not read) and whether the
   address answers a request sent without any key. The key itself is "not
@@ -379,7 +385,7 @@ protection, not the file layout.
 
 | Credential | Where | What it allows | Revoke |
 |---|---|---|---|
-| Claude Code sign-in (`/login`) | `~/.claude` in the home volume | model requests on your Claude plan, as your account | claude.ai, Settings, sign out of the session or of all devices; then sign in again in the container |
+| Claude Code sign-in (`/login`) | `~/.claude` in the home volume (provider rounds use their own folder without it; their approved commands, as the same user, can still read it) | model requests on your Claude plan, as your account | claude.ai, Settings, sign out of the session or of all devices; then sign in again in the container |
 | `CLAUDE_CODE_OAUTH_TOKEN` (`setup-token`) | the container's environment | model requests on your plan for a year | claude.ai, Settings, revoke the token |
 | A reserve provider's key | its key file | paid requests to that provider, up to its cap | the provider's console: delete the key; make a new one and replace the file |
 | The access secret | its file | signing a new device in to briefstack | replace the file's content, restart, then **Sign out every device** in Settings (changing the secret does not end existing sessions) |

@@ -9172,3 +9172,49 @@ failures said only "Claude Code process exited with code N".
   unchanged; the chat manager keeps a long reason's last line.
 - Not done: the improvement runner and its safety review spawn Claude Code
   the same way and do not read stderr either (docs/IDEAS.md §12).
+
+### The Claude plan's sign-in and provider rounds (step 43, part C)
+
+Step 42 found (difference 9 above) that a provider's round runs with the
+service user's `HOME`, whose Claude Code folder holds the Claude plan's
+`/login`. The question: with `ANTHROPIC_AUTH_TOKEN` and
+`ANTHROPIC_BASE_URL` set, can Claude Code send that subscription session to
+the provider's address?
+
+- What the documentation says
+  ([authentication](https://code.claude.com/docs/en/authentication), read
+  2026-12-05): "When multiple credentials are present, Claude Code chooses
+  one in this order", where `ANTHROPIC_AUTH_TOKEN` ("Sent as the
+  `Authorization: Bearer` header") is 2nd and "Subscription OAuth
+  credentials from `/login`" 7th. So a provider's requests carry the
+  provider's token. **The page does not say whether the subscription's
+  token can or cannot reach a custom base URL by any other path** (it is
+  not addressed at all), so it does not say no.
+- Decision (the conservative reading, unattended): provider rounds use a
+  Claude Code configuration folder of their own, with no sign-in:
+  `CLAUDE_CONFIG_DIR=<briefstack home>/providers/claude-config`. The same
+  page: "Each directory has its own settings, session history, and
+  claude.ai login or API key"; with `CLAUDE_CONFIG_DIR` "Claude Code keeps
+  the `.credentials.json` file under that directory instead, … and keys the
+  macOS Keychain entry to that directory too". The round's Claude Code then
+  has no subscription session to use or send. Its exception, "Separate
+  directories don't keep two Claude Console sign-ins apart", concerns a
+  Console sign-in without an API key, not the plan's `/login`, and the
+  provider's token comes first in the order anyway.
+- The folder is made owner-only at the round's start; a
+  `.credentials.json` in it (only a `/login` run by hand with
+  `CLAUDE_CONFIG_DIR` pointed there could leave one) fails the round before
+  any session (`provider.configDirSignedIn`). The user's own
+  `CLAUDE_CONFIG_DIR`, if set, is replaced in a provider's round only.
+  Rounds on Claude, creations, the chat and ordinary tasks keep the user's
+  folder. No session resumes across rounds, so a separate folder of session
+  history changes nothing.
+- By hand on the server the same command answered with a temporary `HOME`
+  (no config, no sign-in): an empty Claude Code folder works with a
+  provider. Not run in this step.
+- **Still accepted:** an approved command of a provider's round runs as the
+  same user and can read the user's own folder, sign-in included, as it
+  can read the key file (server.md §8).
+- `check-build-reserve.ts` checks that every provider round's
+  `CLAUDE_CONFIG_DIR` is that folder of its temp home and that it holds no
+  sign-in at the end.
