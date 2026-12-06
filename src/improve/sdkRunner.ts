@@ -215,6 +215,8 @@ export class SdkImprovementRunner implements ImprovementRunner {
         // Claude Code's process failed: its exit code and the last lines of its stderr, redacted (in English, as
         // every other line of a proposal's record).
         await watch.settled();
+        // Stopped while stderr settled: still a stop, not a failure (review of step 44, M2).
+        if (stopped) return { kind: 'stopped' };
         const reason = roundFailedError({ message, init: initSeen, stderr: watch.stderr.value(), secrets: [], ...(watch.exit === undefined ? {} : { exit: watch.exit }) });
         return { kind: 'failed', error: formatError(reason, 'en') };
       } finally {
