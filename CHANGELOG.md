@@ -1,30 +1,67 @@
 # Changelog
 
-## Unreleased
+## 1.4.0 — 2026-12-06
 
-What phase 12 adds ([brief](docs/BRIEF-phase-12.md),
-[plan](docs/PLAN-phase-12.md); decisions in
+**Server changes needed.** None on a computer running briefstack locally.
+On a server:
+
+- **A server on `phase-12-done` (`80c21e4`) that already has
+  `"providerSubprocessScrub": false`, or no reserve provider: none.** From
+  there to 1.4.0 only improvements, the skill review and docs changed.
+- **A server already running an earlier commit of phase 12** (`fb43616` or
+  later): no new start option, environment variable or required host, and
+  the same Claude Code version (no dependency changed); add the scrub's
+  option below if it has a reserve provider.
+- **A new server, or one that ran 1.3.0** (which has no server mode): set
+  it up as [docs/server.md](docs/server.md) says. Start options:
+  `--server --listen <address> --allowed-hosts <name:port,...>
+  --access-secret-file <path>` (an access secret file of at least 32
+  characters), reached through HTTPS (Tailscale's), as the session cookie
+  is `Secure`. Environment: `BRIEFSTACK_HOME` on the home volume,
+  `DISABLE_AUTOUPDATER=1` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`;
+  `CLAUDE_CODE_OAUTH_TOKEN` only if you sign in with `setup-token`.
+  Outbound hosts, exact: `api.anthropic.com` always, `platform.claude.com`
+  with a subscription sign-in, `claude.ai` and `claude.com` while signing
+  in, `registry.npmjs.org` when a build's commands install (server.md §2
+  has the rest). Claude Code: the same major and minor version as the
+  pinned Agent SDK's `claudeCodeVersion`, unchanged since 1.3.0.
+- **With a reserve provider:** its host in the container's outbound
+  allowlist (`openrouter.ai`, `api.deepseek.com` or `api.moonshot.ai`) and
+  its entry in `config.json` (server.md §7). **Where bubblewrap cannot
+  run (on Linux, as in a hardened container, which cannot create its
+  namespaces), also `"providerSubprocessScrub": false` in
+  `config.json`**: otherwise Claude Code refuses to start the provider's
+  rounds; with it, their approved commands see the provider's key
+  (server.md §7). Provider rounds keep Claude Code's folder in
+  `<briefstack home>/providers/claude-config`, in the home volume: treat
+  it as you treat the key file.
+- `GET /api/health` carries `busy`: a script that updates the server can
+  wait for `0` before restarting it (server.md §3).
+
+**Upgrading from 1.3.0:** nothing to do. No agent, library file or
+dependency changed; the new `config.json` settings (`reserveProviders`,
+`providerSubprocessScrub`, `buildsAutoResume`, `buildSlotsCap`) are
+optional, and absent they keep 1.3.0's behaviour.
+
+What phase 12 adds ([brief](docs/history/BRIEF-phase-12.md),
+[plan](docs/history/PLAN-phase-12.md); decisions in
 [`docs/decisions.md`](docs/decisions.md), "Phase 12" and "Decisiones sin
-Dani (fase 12)"). Checked for real so far: the server access check
-(`scripts/real/check-server-access.ts`, no model) passed inside the
-container and through the tailnet name on 2026-11-28; the reserve build
-check (`scripts/real/check-build-reserve.ts`) ran on 2026-12-03 with
-OpenRouter and a free model: its security points passed, and both rounds
-failed before Claude Code's `init` message, for a reason that was not
-kept (now kept, below; `scripts/real/diagnose-provider-round.ts` narrows
-it down).
-
-**Server changes needed** (for a server already running a build of phase
-12 from `fb43616`; a new server follows [docs/server.md](docs/server.md)):
-no new start option, environment variable or required host, and the same
-Claude Code version as before (the pinned SDK's). Only if you add a
-reserve provider: put its host in the container's outbound allowlist
-(`openrouter.ai`, `api.deepseek.com` or `api.moonshot.ai`; server.md §2) and
-its entry in `config.json` (server.md §7; a model name may now end in
-`[1m]`). `GET /api/health` now carries `busy`: a script that updates the
-server can wait for `0` (server.md §3). In a hardened container without
-bubblewrap, a reserve provider also needs `"providerSubprocessScrub": false`
-in `config.json` (server.md §7: its approved commands then see the key).
+Dani (fase 12)"). Phase 12 was accepted on its real checks, run inside a
+hardened container on a home server ("Phase 12: accepted"): the server
+access check (`scripts/real/check-server-access.ts`, no model), inside the
+container and through the tailnet's HTTPS name; and the reserve build
+check (`scripts/real/check-build-reserve.ts`) with OpenRouter and a free
+model, the scrub off: two cards ran on the provider and were applied to
+the build's branch, no Claude session, the key in no answer, line or
+file. Among what was not seen in real, only in tests: the access check on
+the accepted commit (it ran on `fb43616`, before `busy` in
+`/api/health`), the sign-in attempt limit, the pages on a real phone, the
+build planner and a real usage reading at the threshold (also with a
+`setup-token` token), a provider's fix round or redo, a missing key file,
+auto-resume after a real restart and the cap on slots, the final apply of
+a build that ran on a provider, creations, the chat, tasks and
+improvements in server mode, DeepSeek, Kimi, paid models and a `[1m]`
+model name, and a provider round with the scrub on, on any system.
 
 - **Server mode.** `briefstack web --server --listen <address>
   --allowed-hosts <name:port,...> --access-secret-file <path>` runs it on a
@@ -40,7 +77,7 @@ in `config.json` (server.md §7: its approved commands then see the key).
   `Secure`, `SameSite=Strict`, 400 days). Five wrong secrets in 15 minutes
   lock sign-in for 15 minutes. Settings lists the signed-in devices; signing
   one out, or all, ends their open pages at once. Sessions survive a
-  restart (digests only, in `<home>/server/sessions.json`, owner-only).
+  restart (digests only, in `<briefstack home>/server/sessions.json`, owner-only).
 - **The pages on a phone.** The build's progress table becomes one card per
   task under 720 px; e2e at 390×844 for the board, the build page, the
   sign-in and the devices.
@@ -57,8 +94,10 @@ in `config.json` (server.md §7: its approved commands then see the key).
   each card shows its provider next to its tokens. The round also sets
   `ANTHROPIC_API_KEY` to empty, as OpenRouter's Claude Code guide asks, and
   model names may end in Claude Code's `[1m]` marker; server.md's examples
-  are OpenRouter (an intermediary: it and the model's provider both see the
-  cards), DeepSeek and Kimi.
+  are OpenRouter with a free model that supports tool calling (OpenRouter's
+  documented limits; an intermediary: it and the model's provider both see
+  the cards; an Anthropic model as the paid alternative), DeepSeek and
+  Kimi.
 - **Builds on a machine that stays on.** `buildsAutoResume` (Settings, off
   by default): a build a restart interrupted resumes by itself at the next
   start once the server listens (a pause for usage keeps its timer; a pause
