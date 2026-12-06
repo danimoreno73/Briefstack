@@ -9192,7 +9192,9 @@ failures said only "Claude Code process exited with code N".
   record and of a skill's review. briefstack's own errors are said as
   before: "Claude Code was not found.", the refused tool list, the
   review's own time limit (3 minutes), and anything before Claude Code
-  started. A stopped improvement is still `stopped`.
+  started. A stopped improvement is still `stopped`, also when it is
+  stopped during the second its failed process's stderr may take to
+  settle (review of step 44, M2).
 - A proposal keeps up to 2400 characters of a failed session's reason (it
   was 1000), and a skill's review up to 2400 of its failure (it was 500):
   the old limits cut off exactly the last stderr lines, as the chat's did
@@ -9205,7 +9207,18 @@ failures said only "Claude Code process exited with code N".
   3." and its last line. Two more start a real process and then refuse an
   offered tool, which comes out unchanged; the improvement manager and the
   skill review keep a long reason's last line (both failed with the old
-  limits).
+  limits). From the review: an improvement whose Claude Code is not found
+  and a review that reaches its time limit say so as before, and an
+  improvement stopped while a failed process's stderr settles is
+  `stopped` (that test failed before its fix).
+- Review of step 44: the reason stays in English, not the user's language
+  as the chat's since step 43, because the proposal's record and the
+  skill's review hold every other line in English; a page in Spanish
+  shows it inside its translated sentence. Not done: a session that ends
+  with an error result (`is_error`, the API down, a sign-in refused) still
+  ends an improvement with no proposal and a review with "no answer in the
+  expected form", without the result's text, as creations and the chat
+  (docs/IDEAS.md §12).
 
 ### The Claude plan's sign-in and provider rounds (step 43, part C)
 

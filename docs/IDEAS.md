@@ -1347,3 +1347,9 @@ Tailscale, with reserve providers) leaves open. The plan is
   commands, as the same user, can still read `~/.claude` with the plan's
   `/login`: the risk already accepted for the key file. Another user for
   the rounds would close both. Step 43.
+- **An error result says nothing outside task rounds.** A creation, a chat
+  turn, an improvement or a model review whose session ends with an error
+  result (`is_error`: the API down, a sign-in refused) does not keep the
+  result's text, as task rounds do (`resultError` into the round's
+  reason): an improvement ends with no proposal, a review with "no answer
+  in the expected form". Review of step 44.
