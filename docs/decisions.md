@@ -9401,3 +9401,204 @@ the prompts (OpenRouter's privacy policy was not read); server.md says to
 check the model's page and OpenRouter's privacy settings. The Anthropic model is the paid
 alternative, and server.md now says, next to the example, that the
 hardened container also needs `"providerSubprocessScrub": false`.
+
+## Phase 13: H0 (2026-12-09, Codex CLI 0.167.0, Claude Code 2.1.341, SDK 0.3.286)
+
+The points of [BRIEF-phase-13.md](BRIEF-phase-13.md) §6 that code and
+documentation answer (7 to 12), read on 2026-12-09 without any real call:
+no Claude, Codex or provider session, no key and no `auth.json` read. Points
+1 to 6 (and 7 in real, if a limit is reached) are the user's run of
+`scripts/real/diagnose-codex.ts` inside the server's container; the work
+stops until that result is recorded here (the brief's §9). The tag
+`phase-13-start` is the user's to create on `4cef400`.
+
+**Sources.** Codex: the version on the user's computer is `codex-cli
+0.167.0` (`codex --version`); its source at the tag `rust-v0.167.0` of
+[openai/codex](https://github.com/openai/codex/tree/rust-v0.167.0)
+(`codex-rs/exec/src/exec_events.rs`,
+`codex-rs/exec/src/event_processor_with_jsonl_output.rs`,
+`codex-rs/protocol/src/error.rs`, `codex-rs/protocol/src/permissions.rs`,
+`codex-rs/cli/src/login.rs`), and the printable strings of the Windows
+binary of the same version installed by npm. Claude Code: the SDK's
+`sdk.d.ts` (0.3.286) and the
+[environment variables](https://code.claude.com/docs/en/env-vars) page.
+OpenRouter: its [limits](https://openrouter.ai/docs/api-reference/limits)
+and [errors](https://openrouter.ai/docs/api-reference/errors) pages.
+OpenAI: the Codex [authentication](https://developers.openai.com/codex/auth)
+page (it now redirects to `learn.chatgpt.com/docs/auth`), the
+[data controls FAQ](https://help.openai.com/en/articles/7730893-data-controls-faq)
+and [Using Codex with your ChatGPT plan](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan).
+
+### 7. How Codex says a limit was reached
+
+- **In `codex exec --json`, only as a message.** The JSONL has two error
+  shapes, `{"type":"turn.failed","error":{"message":"…"}}` and
+  `{"type":"error","message":"…"}` (`ThreadErrorEvent { message: String }`,
+  `exec_events.rs`). No event carries a code, a `codex_error_info` or a
+  reset time, and no rate-limit event is mapped into the JSONL (the token
+  count's `rate_limits` stay inside Codex; the event processor sends only
+  `usage` with `turn.completed`). A failed turn ends `codex exec` with exit
+  code 1 (read from a summary of `exec/src/lib.rs`, not quoted: the real run
+  shows it).
+- **The text** (`UsageLimitReachedError`, `protocol/src/error.rs`, and the
+  binary's strings): on the Free plan, "You’ve hit your usage limit. Upgrade
+  to Plus to continue using Codex (https://chatgpt.com/explore/plus)," then
+  " or try again at {time}." when the server gave a reset (`resets_at`),
+  else " or try again later.". Other plans change the middle (Pro, credits,
+  an admin); the start "You’ve hit your usage limit" (with a typographic
+  apostrophe) is common to all. `{time}` is the container's local time:
+  `%-I:%M %p` on the same day (`3:05 PM`), otherwise `%b %-d<st|nd|rd|th>,
+  %Y %-I:%M %p`.
+- **Other limit-like failures:** "exceeded retry limit, last status: 429"
+  (`RetryLimitReachedError`), "unexpected status 429: …"
+  (`UnexpectedResponseError`), and workspace texts ("out of credits", "spend
+  cap") that do not apply to a personal Free account. Where `resets_at` is
+  read from the server's answer and Codex's own retry counts were not found
+  in the files read.
+- **Conclusion.** The brief's §2.7 holds: M4 recognises "You’ve hit your
+  usage limit" in `turn.failed` / `error` (and the 429 texts) and takes the
+  reset from "try again at …" read in the server's own time zone (briefstack
+  and Codex run in the same container), else one hour. The real run may
+  show the text if the Free limit is reached; the script prints what the
+  events say of limits, redacted.
+
+### 8. How a build picks a card's runner, and the smallest change
+
+- **Today (phase 12).** A pass of the scheduler reads the usage once
+  (`usageGate`); over the threshold with a reserve, every card of that pass
+  starts on the provider (`launch(l, record, card, provider)`), keeps it for
+  all its rounds, fix rounds and its redo (`runCard`), and the card records
+  it (`BuildTask.provider`). The provider travels in `UnattendedRound`
+  (`src/tasks/manager.ts`) to `TaskRunnerStartOptions.provider`
+  (`src/tasks/runner.ts`); the SDK runner builds the provider's environment
+  from it. The task manager has one `runner` for every round
+  (`this.options.runner.start(…)`), and a build's round never offers
+  `delegate_to_codex` (review of phase 9's M2, I3).
+- **Smallest change.** Generalise the per-card `provider` into a per-card
+  worker (`claude`, a reserve provider by name, or `codex`), chosen per card
+  from the assignment the user approved on the start page (and changed by
+  the fall back), not per pass from the gate. The task manager picks the
+  runner by the round's worker: the SDK runner for Claude and providers (as
+  today), a new Codex runner for `codex` behind the same `TaskRunner`
+  interface (one `runCodexExec` per round with `noShell: true`, the
+  `codexEnvironment`, its own deadline; `finish`/`stop` end the process
+  tree; it has no Claude session to poll, so its id is its own). The card
+  keeps `provider` readable for builds recorded before.
+
+### 9. The planner's card schema and where `simple`/`normal` fits
+
+`queueItemSchema` (`src/builds/types.ts`) has `title`, `instruction`,
+`doneWhen`, `dependsOn`, and since phase 11 optional `area` (relative paths
+with `/`, at most 10) and `size` (`S`, `M`, `L`); `plannerOutputSchema`
+requires both, so the planner always gives them, while what the server reads
+back keeps them optional. The mark fits the same way: an optional `kind`
+(`simple` | `normal`) in `queueItemSchema` and the build's task, required in
+`plannerOutputSchema` (and asked for in `plannerPrompt`), absent read as
+`normal`. The sensitive-area rule reads `area` in code; a card without an
+area is the whole project (as `areasOverlap` already reads it) and so always
+sensitive.
+
+### 10. How a 429 reaches briefstack
+
+- **Claude Code with OpenRouter.** Claude Code retries a failed API request
+  itself: each retry is a system message `api_retry` with `attempt`,
+  `max_retries`, `retry_delay_ms`, `error_status` (429 here) and `error`
+  (`'rate_limit'`) (`SDKAPIRetryMessage`, `sdk.d.ts`). The retries are 10 by
+  default (`CLAUDE_CODE_MAX_RETRIES`, documented on the environment
+  variables page; `CLAUDE_CODE_RETRY_WATCHDOG` would keep retrying 429s past
+  it, so it must stay unset for free workers). Only when they run out does
+  the round end with a result `is_error: true` and `api_error_status: 429`,
+  which `resultError` (`src/tasks/roundFailure.ts`) already keeps in the
+  round's reason, and an assistant message with `error: 'rate_limit'`.
+  OpenRouter answers a rate-limited request with HTTP 429 and
+  `{"error":{"code":429,"message":"Rate limit exceeded","metadata":{"error_type":"rate_limit_exceeded"}}}`;
+  for its free-model limits the reset is in the `X-RateLimit-Reset` header
+  (milliseconds since the epoch), which Claude Code does not pass on to the
+  SDK as a field: the result's text may quote the body, never the headers.
+  So the reset is not known from a Claude Code round; per the brief, "as
+  measured in real, not assumed" (the real check of M6), and until then the
+  conservative reading: OpenRouter's daily window is the UTC day
+  (`free_model_daily_requests` is "recorded so far in the current UTC
+  day"), the per-minute one a minute.
+- **What this changes in the design.** By the time briefstack sees the 429,
+  Claude Code has already retried with backoff, and each retry may be one
+  more request against the budget. M4 sets `CLAUDE_CODE_MAX_RETRIES` low for
+  free workers' rounds (the brief's own "wait one minute, retry once" is then
+  briefstack's), counts the `api_retry` messages, and treats a result with
+  `api_error_status: 429` (or an `api_retry` with `error_status: 429` as the
+  last message) as the 429 of the brief's §2.7.
+- **Codex.** See 7: a `turn.failed` or `error` message, exit code 1; the
+  usage limit by its text, a plain 429 as "exceeded retry limit, last
+  status: 429" or "unexpected status 429".
+
+### 11. Where per-project settings and daily counters can live
+
+There is no per-project settings file today. The precedent is the checks the
+user confirmed per project, `<home>/checks/<slug>.json`
+(`src/tasks/checks.ts`): in briefstack's home, keyed by the project's slug,
+never in the project's repository (a project the user does not mark sends
+nothing; a file in the repo would travel with it and could be written by a
+round). The free-workers switch goes in the same way (one file per project
+under the home, absent = off). Daily counters persist in one file under the
+home (per worker: the day, requests used, exhausted until, measured mean per
+card), written as `build.json` is (a temp file and `rename`, retried on
+Windows), read at start, so they survive a restart. Worker settings
+(`dailyRequests`, most cards at once, Codex for builds in server mode) are
+`config.json` fields, read at each use as `reserveProviders` and
+`buildSlotsCap` are (`src/builds/wiring.ts`).
+
+### 12. How to count a round's requests
+
+- **SDK messages.** Each API call's answer streams as one or more assistant
+  messages sharing `message.id` (the SDK's own description of
+  `SDKAssistantMessage`); a round's requests are the distinct `message.id`
+  of its assistant messages (subagents' included: they are requests too),
+  plus each `api_retry` message (a request that failed and is sent again).
+  The result's `num_turns` is a cross-check, not the count (it counts turns,
+  not retries or subagents).
+- **Codex events.** The JSONL has no per-request event. A call is at least
+  one request; the completed items that only a model answer produces
+  (`agent_message`, `file_change`, `mcp_tool_call`, `reasoning`) give an
+  upper bound of the sampling steps. For Codex the budget that matters is
+  ChatGPT's own 5-hour and weekly limits, which the events do not report
+  (7); so its counter is a request count by this approximation, and its
+  exhaustion comes from its limit answer. The real run prints each call's
+  item types and tokens to calibrate it.
+
+### Found on the way (for M3)
+
+- **`/tmp` and `$TMPDIR` are writable in `workspace-write` on Linux** by
+  default (`FileSystemSandboxPolicy::workspace_write`,
+  `protocol/src/permissions.rs`: `SlashTmp` unless `exclude_slash_tmp`,
+  `Tmpdir` unless `exclude_tmpdir_env_var`, both false by default). The
+  project folder's `.git`, `.agents`, `.codex` and `.aws` stay read-only
+  (`PROTECTED_METADATA_PATH_NAMES`). The no-shell Codex writes only with
+  `apply_patch`; whether its "writing outside of the project" check (seen
+  on Windows, "Phase 10: H0", 1) also passes `/tmp` is what the real run's
+  point 4 measures, and, if a write there passes, the same call with
+  `-c sandbox_workspace_write.exclude_slash_tmp=true -c
+  sandbox_workspace_write.exclude_tmpdir_env_var=true` (one more call).
+- **The Linux sandbox is Landlock and seccomp** through Codex's own helper
+  (`LandlockRestrict`, `SeccompInstall`, `codex-linux-sandbox`, in
+  `protocol/src/error.rs`), not bubblewrap: it needs no capability, and the
+  real run shows whether the container's seccomp profile lets it start.
+- **Codex without its shell reads no file** ("Phase 10: H0", 1, call 5):
+  editing a file needs its current lines in the instruction. The real
+  run's point 2 also asks for an edit of a file whose content is in the
+  instruction; M3 designs a Codex card's instruction from it (the area's
+  files, bounded).
+- **`codex login status`** prints only to stderr ("Logged in using
+  ChatGPT", exit 0; "Not logged in", exit 1; `cli/src/login.rs`), never a
+  token. Credentials are `$CODEX_HOME/auth.json` (default `~/.codex`) with
+  `cli_auth_credentials_store` `file`; briefstack removes `CODEX_HOME` from
+  Codex's environment (`isDroppedForCodex`, `src/codex/env.ts`), so the
+  container's Codex must keep its sign-in in the service user's
+  `~/.codex`, in the home volume.
+
+### Conclusion
+
+None of points 7 to 12 makes a decision of the brief's §2 impossible or
+unsafe. Two of them shape the design and are recorded for M3 and M4, not
+as stops: a Codex card carries what it needs of the files it edits, and a
+free worker's round limits Claude Code's own retries. Points 1 to 6 wait for
+the user's run.
