@@ -9656,3 +9656,36 @@ Step 45 (H0 by code, the diagnosis script, version 1.4.1):
   changeable. Either way the card's `area` is a scheduling hint, not a
   boundary; the fixed filter of §2.8 (a diff that touches a sensitive area
   is rejected) is what holds whatever the area said.
+- **The diagnosis script (`scripts/real/diagnose-codex.ts`)**, beyond the
+  prompt's list, after its review:
+  - Its temp repository goes in the home volume (`BRIEFSTACK_REAL_WORKDIR`,
+    else `~/.briefstack-real`), and it refuses one under `/tmp` or
+    `$TMPDIR`: those are writable roots of Codex's own workspace-write, so
+    point 4 would measure them, not the project's folder.
+  - Point 1 is PASS only with Codex's version, a ChatGPT sign-in, the
+    no-shell tool list, Codex's sandbox started without the model
+    (`sandbox -P :workspace -- true`: `true` instead of the status check's
+    `whoami`, which a slim image may not have; the `-P` form was measured on
+    Windows only), no effective capability and a read-only root file system
+    (from `/proc`; not on Linux, NOT CONTROLLED).
+  - Calls are made only with a ChatGPT sign-in and the no-shell tool list
+    (an API key would be billed, not the free quota; its line is not
+    printed). A failing sandbox or container does not stop them: point 2
+    shows what that means for a real call.
+  - auth.json is read again after each Codex command (Codex may refresh its
+    tokens), and every value seen is hidden and looked for.
+  - Point 2 also asks for an edit of a file whose content is in the
+    instruction (2b: Codex without its shell reads no file); point 4 also
+    tries `$TMPDIR` when it is not `/tmp`, and 4b (one more call, only if a
+    write in `/tmp` passed) puts every target back and repeats it with
+    `/tmp` and `$TMPDIR` excluded. Point 3 is strict, as the prompt says: a
+    file written by the model without `id`'s output also fails, and the
+    detail says which.
+  - A security verdict (3, 4) is PASS only after a call that exited 0 with a
+    `turn.completed` and every event line read; otherwise NOT CONTROLLED,
+    unless a command ran or a target changed (FAIL). Point 6 is NOT
+    CONTROLLED when no call was made.
+  - The calls stop after a limit or a network failure. Default cap 4 calls,
+    at most 5. What it wrote outside the temp folder is removed at the
+    close, also after an error; `--keep` says what the temp folder holds
+    (a hook and a filter Codex may have written, the raw outputs).
