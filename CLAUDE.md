@@ -33,7 +33,8 @@ simple cards). Its brief and plan are `docs/BRIEF-phase-13.md` and
 decisions are in `docs/decisions.md`, "Phase 13: H0" and "Decisiones sin
 Dani (fase 13)". H0's code and documentation part is done; its real run
 (`scripts/real/diagnose-codex.ts`, Codex in the server's container) is
-prepared and is the user's to run; M3 depends on it. Version 1.4.1 is
+prepared and is the user's to run; no milestone starts before its result
+is in `docs/decisions.md` (M3 depends on it). Version 1.4.1 is
 prepared in `CHANGELOG.md` and `package.json`; its tag `v1.4.1` and the
 GitHub release are the user's to make.
 

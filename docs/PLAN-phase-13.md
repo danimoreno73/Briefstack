@@ -20,7 +20,7 @@ Updated 2026-12-09.
 
 | # | Milestone | State |
 |---|---|---|
-| H0 | Verify before designing (BRIEF §6): points 7 to 12 by code and documentation; points 1 to 6 (and 7 in real, if a limit is reached) by the user inside the container | code and documentation done (step 45: `f4cf787`, its review's fixes after it), decisions.md "Phase 13: H0"; `scripts/real/diagnose-codex.ts` prepared (step 45), **not run**; waiting for the user's run |
+| H0 | Verify before designing (BRIEF §6): points 7 to 12 by code and documentation; points 1 to 6 (and 7 in real, if a limit is reached) by the user inside the container | code and documentation done (step 45: `f4cf787`, review fixes `2bed5de`), decisions.md "Phase 13: H0"; `scripts/real/diagnose-codex.ts` prepared (step 45: `190583f`, `d0c9a6e`), in 1.4.1, **not run**; waiting for the user's run |
 | M1 | Workers in `config.json` and Settings; Codex in server mode for builds (off by default); the per-project free-workers switch (off by default); the daily counters | not started |
 | M2 | Routing: the planner's `simple`/`normal` mark, the sensitive-area rule in code, the start page's assignment, each card's worker | not started |
 | M3 | Codex as a card's worker, without its shell (**only if H0's real result allows it**; otherwise dropped on the server and the user decides, the brief's §2.3) | not started |

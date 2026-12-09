@@ -6,10 +6,13 @@
 required host, dependency or Claude Code version changed, and briefstack
 itself behaves as in 1.4.0: server mode still turns Codex off. Only to run
 the new diagnosis below on a server: Codex CLI 0.167.0 (the version it was
-read against) installed in the image, signed in once with ChatGPT
-(`codex login --device-auth`, its `~/.codex` in the home volume), and the
-hosts Codex needs allowed in the container's outbound proxy; nothing else
-in the container changes.
+read against) installed in the image and pinned to it; device-code sign-in
+allowed in ChatGPT's security settings and "Improve the model for
+everyone" turned off in its data controls; Codex signed in once with
+ChatGPT (`codex login --device-auth`), its `~/.codex` in the home volume,
+owner-only (`auth.json` mode 600) and left out of the volume's backups;
+and the hosts Codex needs allowed by exact name in the container's
+outbound proxy. Nothing else in the container changes.
 
 **Upgrading from 1.4.0:** nothing to do. No agent, library file, setting or
 dependency changed.
@@ -22,13 +25,14 @@ models on simple cards. This version holds only its first step, H0:
   0.167.0 says a usage limit was reached, how a card's runner and the
   planner's mark can carry a worker, what a 429 looks like from Claude Code
   and from Codex, where per-project settings and daily counters can live,
-  and how requests can be counted (decisions.md, "Phase 13: H0").
+  and how requests can be counted ([`docs/decisions.md`](docs/decisions.md),
+  "Phase 13: H0").
 - **`scripts/real/diagnose-codex.ts`**, a real diagnosis to run on the
   server, prepared and not run: Codex inside the hardened container with
   briefstack's exact no-shell call, in a temp git repository, with a
   verdict (PASS, FAIL or NOT CONTROLLED) for its start, a small card, no
   shell, writes outside the repository and in `.git`, secrets and network.
-  It asks for `--yes`, spends at most 4 `codex exec` calls (5 with
+  It asks for `--yes`, spends at most 4 `codex exec` calls (fewer with
   `--max-calls`) of the ChatGPT account's Codex usage and no Claude
   session, and makes none with a sign-in other than ChatGPT's. Whether
   Codex may run a build's cards on the server depends on its result.
