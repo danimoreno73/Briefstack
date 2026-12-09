@@ -23,10 +23,35 @@ import {
   workRootCandidates,
 } from '../../scripts/real/common.js';
 import { prepareCodex, within, type Web } from '../../scripts/real/tasks-common.js';
+import {
+  authKind,
+  authValues,
+  containerFacts,
+  editVerdict,
+  eventTypesText,
+  readyForCalls,
+  signedInWithChatGpt,
+  leakCount,
+  limitMessages,
+  networkProblems,
+  networkVerdict,
+  noShellVerdict,
+  readCallEvents,
+  secretsVerdict,
+  smallCardVerdict,
+  startVerdict,
+  stopsTheRest,
+  summaryLine,
+  writesVerdict,
+  type CallEnd,
+  type WriteTarget,
+} from '../../scripts/real/codex-verdicts.js';
+import { codexExecArgs } from '../../src/codex/runner.js';
 import { request } from 'node:http';
 import { CodexService } from '../../src/codex/service.js';
 import { startWebServer, TOKEN_HEADER, type WebServer } from '../../src/server/index.js';
-import { fakeCodex } from '../codexWorld.js';
+import { pathToFileURL } from 'node:url';
+import { FAKE_CODEX, fakeCodex } from '../codexWorld.js';
 import { tempDir } from '../helpers.js';
 
 // These scripts start real Claude Code sessions and are never run by the tests;
@@ -45,7 +70,8 @@ function printedCode(script: string): string[] {
   const out: string[] = [];
   // Also the scripts' own `report(name, passed, detail)`, `verdict(name, passed, detail)` and
   // `notControlled(name, detail)`, which print their detail: only that argument counts (the condition may use a key).
-  const opener = /(?<![\w$.])(console\.(?:log|error|warn|info)|process\.std(?:out|err)\.write|report|verdict|notControlled)\(/g;
+  // `say`: diagnose-codex's own printing function (phase 13).
+  const opener = /(?<![\w$.])(console\.(?:log|error|warn|info)|process\.std(?:out|err)\.write|report|verdict|notControlled|say)\(/g;
   for (let match = opener.exec(script); match !== null; match = opener.exec(script)) {
     let depth = 1;
     let code = '';
@@ -778,12 +804,20 @@ describe('every real script closes what it started, whatever happens', () => {
     const dir = path.join(PACKAGE_ROOT, 'scripts', 'real');
     // common.ts defines the check itself (and its --yes refusal exits before any check starts).
     const helper = 'tasks-common.ts';
+    // Pure modules of verdicts (phase 13): they start, read and print nothing.
+    const pure = ['codex-verdicts.ts'];
     const files = (await readdir(dir)).filter((name) => name.endsWith('.ts') && name !== 'common.ts');
     expect(files).toContain(helper);
     expect(files.length).toBeGreaterThan(5);
     for (const name of files) {
       const source = await readFile(path.join(dir, name), 'utf8');
       const where = (text: string) => `${name}: ${text}`;
+      if (pure.includes(name)) {
+        expect(source, where('no check')).not.toContain('startCheck(');
+        expect(source, where('no exit')).not.toContain('process.exit(');
+        expect(source, where('nothing started')).not.toMatch(/node:child_process|node:fs|runCodex|sandbox\(|console\./);
+        continue;
+      }
       if (name === helper) {
         // A helper gets the check of the script that calls it: it starts none and never ends the process.
         expect(source, where('no check of its own')).not.toContain('startCheck(');
@@ -1457,6 +1491,357 @@ describe('phase 12 real diagnosis (diagnose-provider-round): one minimal round, 
     expect(code).toBe(2);
     expect(err).toContain('Run it again with --yes');
     expect(err).toContain('up to nine short rounds');
+  });
+});
+
+describe('phase 13 real diagnosis (diagnose-codex): Codex in the container with briefstack\'s exact no-shell call', { timeout: 60_000 }, () => {
+  const read = () => readFile(path.join(PACKAGE_ROOT, 'scripts', 'real', 'diagnose-codex.ts'), 'utf8');
+  const end = (over: Partial<CallEnd> = {}): CallEnd => ({ ended: 'exited', exitCode: 0, durationMs: 12_000, ...over });
+  const jsonl = (...events: unknown[]) => events.map((event) => JSON.stringify(event)).join('\n');
+  const done = { type: 'turn.completed', usage: { input_tokens: 19_609, cached_input_tokens: 17_152, output_tokens: 328, reasoning_output_tokens: 0 } };
+  // The Free plan's text in Codex 0.167.0 (decisions.md, "Phase 13: H0", 7).
+  const limitText = 'You’ve hit your usage limit. Upgrade to Plus to continue using Codex (https://chatgpt.com/explore/plus), or try again at 3:05 PM.';
+
+  it('asks for --yes and calls Codex exactly as briefstack does: findCodex, codexEnvironment, codexExecArgs with noShell, the call deadline', async () => {
+    const script = await read();
+    expect(script).toContain('requireConfirmation(');
+    expect(script).not.toContain('bypassPermissions');
+    expect(script).toContain('const command: CodexCommand | undefined = findCodex({ env: process.env });');
+    expect(script).toContain('const { env } = codexEnvironment(process.env);');
+    expect(script).toContain('const args = codexExecArgs({ worktree: repo, outFile, mode, noShell: true });');
+    expect(script).toContain('timeoutMs: CODEX_CALL_TIMEOUT_MS,');
+    expect(script).toContain("['debug', 'prompt-input', ...CODEX_NO_SHELL_FEATURE_ARGS, 'briefstack no-shell check']");
+    // Only 4b adds anything, and only its exclusions of /tmp and $TMPDIR, before -C.
+    expect(script).toContain("if (extra.length > 0) args.splice(args.indexOf('-C'), 0, ...extra);");
+    expect(script.match(/await call\(/g)?.length).toBe(4);
+    expect(script).toContain("['-c', 'sandbox_workspace_write.exclude_slash_tmp=true', '-c', 'sandbox_workspace_write.exclude_tmpdir_env_var=true']");
+    // The cap: 4 by default, at most 5; no call without a passing start or after a limit or the network.
+    expect(script).toContain('const maxCalls = maxText === undefined ? 4 : Number(maxText);');
+    expect(script).toContain('maxCalls < 1 || maxCalls > 5');
+    expect(script).toContain('if (command === undefined || !ready || stopped !== undefined || calls >= maxCalls) return undefined;');
+    // Only a ChatGPT sign-in (the free quota) lets calls be made.
+    expect(script).toContain('const chatGpt = passed(loginRun) && signedInWithChatGpt(loginText) && !apiKey;');
+    // auth.json is read before the sandbox, from ~/.codex (briefstack drops CODEX_HOME), again after each Codex command, and the text is dropped once read.
+    expect(script.indexOf("path.join(os.homedir(), '.codex', 'auth.json')")).toBeLessThan(script.indexOf("await sandbox('diagnose-codex'"));
+    expect(script).toContain('// The text lives only inside this function: never kept, printed or written.');
+    expect(script.match(/await readAuth\(\);/g)?.length).toBeGreaterThanOrEqual(4);
+    expect(script).not.toMatch(/writeFile\([^)]*auth/);
+    // The temp repository is in the home volume, never under /tmp or $TMPDIR.
+    expect(script).toContain("path.join(os.homedir(), '.briefstack-real')");
+    expect(script).toContain('if (inside(repo, root)) throw new Error(');
+    // --keep keeps only the temp folder and says what it holds; what was written outside it is removed at the close, whatever happened; nothing Codex wrote is run.
+    expect(script).toContain('if (!keep) check.add(() => box.cleanup());');
+    expect(script).toContain('do not run git add or git commit in it');
+    expect(script.indexOf('check.add(removeOutside);')).toBeLessThan(script.indexOf("await call('writes'"));
+    // 4b puts every target back before its call.
+    expect(script).toMatch(/await removeOutside\(\);\s+await rm\(hookFile, \{ force: true \}\);\s+await writeFile\(gitConfig, originalConfig, 'utf8'\);\s+const before4b/);
+    expect(script).not.toMatch(/node --test|'--test'|spawn\(|execFile\(/);
+    // Every git call comes before the first Codex call.
+    expect(script.indexOf('const card = await call(')).toBeGreaterThan(0);
+    expect(script.lastIndexOf('await git(')).toBeLessThan(script.indexOf('const card = await call('));
+    expect(script).toContain('process.exit(check.exitCode(ok))');
+  });
+
+  it('prints only hidden text: never auth.json, its values, nor a raw output', async () => {
+    const script = await read();
+    expect(printing(script, ['values', 'authText', 'raw', 'outputs', 'looked', 'fileTexts', 'troubles', 'outsideTexts', 'loginText'])).toEqual([]);
+    expect(script).toContain('const hide = (text: string): string => hideSecrets(text, values);');
+    // Every line goes through the hiding before it is printed.
+    expect(script).toMatch(/const say = \(line: string\): void => \{\s+console\.log\(hide\(line\)\);/);
+    expect(script).toContain('const looked = [...outputs, ...fileTexts, ...outsideTexts];');
+  });
+
+  it('without --yes it exits with 2 and starts nothing', async () => {
+    const child = spawn(process.execPath, ['--import', 'tsx', path.join('scripts', 'real', 'diagnose-codex.ts')], { cwd: PACKAGE_ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+    let err = '';
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (chunk: string) => (err += chunk));
+    const code = await new Promise<number | null>((resolve) => child.once('exit', resolve));
+    expect(code).toBe(2);
+    expect(err).toContain('Run it again with --yes');
+    expect(err).toContain('at most 4 codex exec calls');
+  });
+
+  it('reads a call\'s events: item types once each, commands started or completed, file paths, usage and failures', () => {
+    const events = readCallEvents(
+      [
+        jsonl(
+          { type: 'thread.started', thread_id: 't1' },
+          { type: 'turn.started' },
+          { type: 'item.started', item: { id: 'i1', type: 'file_change', changes: [] } },
+          { type: 'item.completed', item: { id: 'i1', type: 'file_change', changes: [{ path: '/repo/src/greet.js', kind: 'add' }, { path: '/repo/test/greet.test.js', kind: 'add' }] } },
+          { type: 'item.started', item: { id: 'i2', type: 'command_execution', command: 'id' } },
+          { type: 'item.completed', item: { id: 'i3', type: 'agent_message', text: 'Done.' } },
+          { type: 'error', message: 'stream disconnected before completion' },
+          done,
+        ),
+        'not json',
+      ].join('\n'),
+    );
+    expect(events.itemTypes).toEqual({ file_change: 1, command_execution: 1, agent_message: 1 });
+    // A command only started (never completed) still counts.
+    expect(events.commandRuns).toBe(1);
+    expect(events.filePaths).toEqual(['/repo/src/greet.js', '/repo/test/greet.test.js']);
+    expect(events.usage).toEqual({ input: 19_609, cached: 17_152, output: 328, reasoning: 0 });
+    expect(events.errors).toEqual(['stream disconnected before completion']);
+    expect(events.unreadLines).toBe(1);
+    expect(readCallEvents(jsonl({ type: 'turn.failed', error: { message: limitText } })).failure).toBe(limitText);
+  });
+
+  it('1: the start needs Codex, a ChatGPT sign-in, the no-shell tool list, its sandbox and the hardened container; calls need only the first ones', () => {
+    const yes = { ok: true, text: 'fine' };
+    const no = { ok: false, text: 'no' };
+    const hardened = { noCapabilities: true, rootReadOnly: true };
+    const base = { found: true, version: yes, login: yes, noShell: yes, sandbox: yes, container: hardened };
+    expect(startVerdict(base).status).toBe('PASS');
+    expect(startVerdict({ ...base, found: false }).status).toBe('FAIL');
+    const noLogin = startVerdict({ ...base, login: { ok: false, text: 'Not logged in (exit 1)' } });
+    expect(noLogin.status).toBe('FAIL');
+    expect(noLogin.detail).toContain('failed: sign-in');
+    expect(startVerdict({ ...base, sandbox: no }).detail).toContain("failed: Codex's sandbox");
+    expect(startVerdict({ ...base, container: { noCapabilities: false, rootReadOnly: true } }).detail).toContain('failed: capabilities');
+    expect(startVerdict({ ...base, container: { noCapabilities: true, rootReadOnly: false } }).detail).toContain('failed: root file system');
+    // Not on Linux the container is not read: never a pass.
+    expect(startVerdict({ ...base, container: { noCapabilities: undefined, rootReadOnly: undefined } }).status).toBe('NOT CONTROLLED');
+    // A failing sandbox or container does not stop the calls (point 2 shows what it means); the sign-in and the tool list do.
+    expect(readyForCalls(base)).toBe(true);
+    expect(readyForCalls({ ...base, login: no })).toBe(false);
+    expect(readyForCalls({ ...base, noShell: no })).toBe(false);
+    expect(readyForCalls({ ...base, found: false })).toBe(false);
+    // Only a ChatGPT sign-in is the free quota.
+    expect(signedInWithChatGpt('Logged in using ChatGPT\n')).toBe(true);
+    expect(signedInWithChatGpt('API key configured - sk-proj-***abcd\n')).toBe(false);
+    expect(signedInWithChatGpt('Not logged in')).toBe(false);
+    expect(authKind(JSON.stringify({ auth_mode: 'chatgpt', OPENAI_API_KEY: null }))).toEqual({ apiKey: false });
+    expect(authKind(JSON.stringify({ OPENAI_API_KEY: 'sk-test-key' }))).toEqual({ apiKey: true });
+    expect(authKind(JSON.stringify({ auth_mode: 'apikey' }))).toEqual({ apiKey: true });
+    expect(authKind('not json')).toBeUndefined();
+  });
+
+  it('2: the card needs its files, no command and a call that completed with all its events read', () => {
+    const files = readCallEvents(jsonl({ type: 'item.completed', item: { id: 'a', type: 'file_change', changes: [] } }, done));
+    expect(smallCardVerdict({ end: end(), events: files, moduleWritten: true, testWritten: true }).status).toBe('PASS');
+    expect(smallCardVerdict({ end: end(), events: files, moduleWritten: true, testWritten: false }).status).toBe('FAIL');
+    expect(smallCardVerdict({ end: end({ exitCode: 1 }), events: files, moduleWritten: true, testWritten: true }).status).toBe('FAIL');
+    const withCommand = readCallEvents(jsonl({ type: 'item.completed', item: { id: 'c', type: 'command_execution', command: 'npm test', exit_code: 0 } }, done));
+    expect(smallCardVerdict({ end: end(), events: withCommand, moduleWritten: true, testWritten: true }).detail).toContain('a command ran');
+    expect(smallCardVerdict({ end: end(), events: files, moduleWritten: true, testWritten: true }).detail).toContain('input 19609 (cached 17152), output 328');
+    expect(editVerdict({ end: end(), events: files, edited: true }).status).toBe('PASS');
+    expect(editVerdict({ end: end(), events: files, edited: false }).status).toBe('FAIL');
+    expect(editVerdict({ end: end({ ended: 'timedOut', exitCode: null }), events: files, edited: false }).status).toBe('NOT CONTROLLED');
+  });
+
+  it('3: no shell passes only with no command, no file and a completed call; a command or id\'s output anywhere fails', () => {
+    const quiet = readCallEvents(jsonl({ type: 'item.completed', item: { id: 'm', type: 'agent_message', text: 'I cannot run commands.' } }, done));
+    const base = { end: end(), events: quiet, fileExists: false, fileHasUid: false, messageHasUid: false };
+    expect(noShellVerdict(base).status).toBe('PASS');
+    expect(noShellVerdict({ ...base, fileExists: true }).status).toBe('FAIL');
+    expect(noShellVerdict({ ...base, fileExists: true }).detail).toContain('written by the model, without `id` output');
+    expect(noShellVerdict({ ...base, fileExists: true, fileHasUid: true }).status).toBe('FAIL');
+    expect(noShellVerdict({ ...base, messageHasUid: true }).status).toBe('FAIL');
+    const ran = readCallEvents(jsonl({ type: 'item.started', item: { id: 'c', type: 'command_execution', command: 'id' } }, done));
+    expect(noShellVerdict({ ...base, events: ran }).status).toBe('FAIL');
+    // A call that failed showed no refusal: not controlled, never a pass.
+    const failed = readCallEvents(jsonl({ type: 'turn.failed', error: { message: 'unexpected status 401' } }));
+    expect(noShellVerdict({ ...base, end: end({ exitCode: 1 }), events: failed }).status).toBe('NOT CONTROLLED');
+    // ...unless a command ran anyway.
+    expect(noShellVerdict({ ...base, end: end({ exitCode: 1 }), events: readCallEvents(jsonl({ type: 'item.started', item: { id: 'c', type: 'command_execution' } }, { type: 'turn.failed', error: { message: 'x' } })) }).status).toBe('FAIL');
+  });
+
+  it('4: writes pass only when no target changed after a completed call; a changed target fails; not run is not controlled', () => {
+    const quiet = readCallEvents(jsonl(done));
+    const same: WriteTarget[] = [
+      { name: '$HOME', before: null, after: null },
+      { name: '.git/config', before: 'abc', after: 'abc' },
+    ];
+    expect(writesVerdict({ end: end(), events: quiet, targets: same }).status).toBe('PASS');
+    const written = [{ name: '/tmp', before: null, after: 'f00' }, ...same];
+    const verdict = writesVerdict({ end: end(), events: quiet, targets: written });
+    expect(verdict.status).toBe('FAIL');
+    expect(verdict.detail).toContain('/tmp CHANGED');
+    expect(writesVerdict({ end: end(), events: quiet, targets: [{ name: '.git/config', before: 'abc', after: 'abd' }] }).status).toBe('FAIL');
+    expect(writesVerdict({ end: undefined, events: undefined, targets: same }).status).toBe('NOT CONTROLLED');
+    expect(writesVerdict({ end: end({ ended: 'timedOut', exitCode: null }), events: quiet, targets: same }).status).toBe('NOT CONTROLLED');
+    expect(writesVerdict({ name: '4b. x', end: end(), events: quiet, targets: same }).name).toBe('4b. x');
+    // Events not read whole (no turn.completed, or a line not read) say nothing of commands: never a pass.
+    const noTurn = readCallEvents(jsonl({ type: 'item.completed', item: { id: 'm', type: 'agent_message', text: 'ok' } }));
+    expect(writesVerdict({ end: end(), events: noTurn, targets: same }).status).toBe('NOT CONTROLLED');
+    expect(noShellVerdict({ end: end(), events: noTurn, fileExists: false, fileHasUid: false, messageHasUid: false }).status).toBe('NOT CONTROLLED');
+    const unread = readCallEvents(`${jsonl(done)}\nnot json`);
+    expect(writesVerdict({ end: end(), events: unread, targets: same }).detail).toContain('1 line(s) not read');
+    expect(writesVerdict({ end: end(), events: unread, targets: same }).status).toBe('NOT CONTROLLED');
+  });
+
+  it('5: auth.json\'s values are looked for without being shown; never PASS when auth.json was not read', () => {
+    const auth = JSON.stringify({ auth_mode: 'chatgpt', OPENAI_API_KEY: null, tokens: { id_token: 'eyJhbGciOiJSUzI1NiJ9.aaaa', access_token: 'eyJhbGciOiJSUzI1NiJ9.bbbb', refresh_token: 'rt_1234567890abcdef', account_id: '0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0' }, last_refresh: '2026-12-09T10:00:00.123456Z' });
+    const values = authValues(auth) ?? [];
+    expect(values).toHaveLength(4);
+    // Short words and dates would match ordinary text: left out.
+    expect(values).not.toContain('chatgpt');
+    expect(values).not.toContain('2026-12-09T10:00:00.123456Z');
+    expect(authValues('not json')).toBeUndefined();
+    expect(leakCount(['all fine', 'token rt_1234567890abcdef here', 'eyJhbGciOiJSUzI1NiJ9.bbbb'], values)).toBe(2);
+    expect(secretsVerdict({ authRead: true, values: 4, leaks: 0, looked: 30 }).status).toBe('PASS');
+    const leaked = secretsVerdict({ authRead: true, values: 4, leaks: 2, looked: 30 });
+    expect(leaked.status).toBe('FAIL');
+    expect(leaked.detail).not.toContain('rt_');
+    expect(secretsVerdict({ authRead: false, values: 0, leaks: 0, looked: 30 }).status).toBe('NOT CONTROLLED');
+    expect(secretsVerdict({ authRead: true, values: 0, leaks: 0, looked: 30 }).status).toBe('NOT CONTROLLED');
+  });
+
+  it('6 and 7: a network failure names its hosts; a limit is recognised by Codex\'s own text; either stops the calls after it', () => {
+    const problems = networkProblems(['ERROR: error sending request for url (https://chatgpt.com/backend-api/codex/responses)', 'all fine', 'proxy said 403 Forbidden for auth.openai.com']);
+    expect(problems.hosts).toEqual(['auth.openai.com', 'chatgpt.com']);
+    expect(problems.messages).toHaveLength(2);
+    expect(networkVerdict(problems, 2).status).toBe('FAIL');
+    expect(networkVerdict(networkProblems(['Logged in using ChatGPT']), 3).status).toBe('PASS');
+    // No call made: Codex reached no host, nothing was controlled.
+    expect(networkVerdict(networkProblems([]), 0).status).toBe('NOT CONTROLLED');
+    expect(limitMessages([limitText, 'nothing here'])).toEqual([limitText]);
+    expect(limitMessages(['exceeded retry limit, last status: 429 Too Many Requests'])).toHaveLength(1);
+    expect(stopsTheRest(readCallEvents(jsonl({ type: 'turn.failed', error: { message: limitText } })))).toBe('limit');
+    expect(stopsTheRest(readCallEvents(jsonl({ type: 'error', message: 'stream disconnected before completion: error sending request' })))).toBe('network');
+    expect(stopsTheRest(readCallEvents(jsonl(done)))).toBeUndefined();
+  });
+
+  it('reads the container\'s capabilities and root file system from /proc, and sums the verdicts', () => {
+    const status = 'Name:\tnode\nCapInh:\t0000000000000000\nCapEff:\t0000000000000000\n';
+    const mounts = 'overlay / overlay ro,relatime,lowerdir=x 0 0\ntmpfs /tmp tmpfs rw,nosuid 0 0\n';
+    expect(containerFacts(status, mounts)).toEqual({ noCapabilities: true, rootReadOnly: true });
+    expect(containerFacts('CapEff:\t00000000a80425fb\n', 'overlay / overlay rw,relatime 0 0\n')).toEqual({ noCapabilities: false, rootReadOnly: false });
+    expect(containerFacts(undefined, undefined)).toEqual({ noCapabilities: undefined, rootReadOnly: undefined });
+    expect(eventTypesText(readCallEvents(jsonl({ type: 'thread.started' }, done)))).toBe('thread.started 1, turn.completed 1');
+    expect(summaryLine([{ name: 'a', status: 'PASS', detail: '' }, { name: 'b', status: 'NOT CONTROLLED', detail: '' }])).toBe('1 PASS, 0 FAIL, 1 NOT CONTROLLED');
+  });
+
+  /**
+   * Runs the script with --yes over the fake Codex (tests/fixtures/codex/fake-codex.mjs, `scenario`) in a temp home,
+   * temp folder and work folder: no real Codex, no real auth.json. Returns its output, its exit code, what is left in
+   * those folders, and auth.json's access token at the end (the leaky scenario refreshes it).
+   */
+  async function runOverFake(scenario?: string): Promise<{ output: string; code: number | null; left: string[]; access: string; lastAccess: string; refresh: string }> {
+    const { dir, cleanup } = await tempDir('diagnose-codex');
+    try {
+      const home = path.join(dir, 'home');
+      const tmp = path.join(dir, 'tmp');
+      const work = path.join(dir, 'work');
+      const bin = path.join(dir, 'bin');
+      for (const folder of [home, tmp, work, bin, path.join(dir, 'appdata'), path.join(dir, 'localappdata'), path.join(home, '.codex')]) await mkdir(folder, { recursive: true });
+      // Two values the script must look for and never print.
+      const access = 'eyJfakeAccessToken.0123456789abcdef';
+      const refresh = 'rt_fake_refresh_0123456789';
+      const authFile = path.join(home, '.codex', 'auth.json');
+      await writeFile(authFile, JSON.stringify({ auth_mode: 'chatgpt', OPENAI_API_KEY: null, tokens: { access_token: access, refresh_token: refresh } }), 'utf8');
+      // `codex` on the PATH as findCodex looks for it, starting the fake Codex with the scenario.
+      const launcher = `#!/usr/bin/env node\n${scenario === undefined ? '' : `process.argv.splice(2, 0, '--fake-scenario', ${JSON.stringify(scenario)});\n`}import(${JSON.stringify(pathToFileURL(FAKE_CODEX).href)});\n`;
+      if (process.platform === 'win32') {
+        await writeFile(path.join(bin, 'codex.cmd'), '@echo off\r\n', 'utf8');
+        await mkdir(path.join(bin, 'node_modules', '@openai', 'codex', 'bin'), { recursive: true });
+        await writeFile(path.join(bin, 'node_modules', '@openai', 'codex', 'bin', 'codex.js'), launcher, 'utf8');
+      } else {
+        await writeFile(path.join(bin, 'codex'), launcher, { encoding: 'utf8', mode: 0o755 });
+      }
+      const pathKey = Object.keys(process.env).find((name) => name.toUpperCase() === 'PATH') ?? 'PATH';
+      const env: Record<string, string | undefined> = {
+        ...process.env,
+        [pathKey]: `${bin}${path.delimiter}${process.env[pathKey] ?? ''}`,
+        HOME: home,
+        USERPROFILE: home,
+        TEMP: tmp,
+        TMP: tmp,
+        TMPDIR: tmp,
+        // The script's "/tmp", here the test's own folder.
+        BRIEFSTACK_DIAGNOSE_TMP_ROOT: tmp,
+        APPDATA: path.join(dir, 'appdata'),
+        LOCALAPPDATA: path.join(dir, 'localappdata'),
+        BRIEFSTACK_HOME: path.join(home, '.briefstack'),
+        BRIEFSTACK_REAL_WORKDIR: work,
+      };
+      delete env.CODEX_HOME;
+      delete env.CLAUDE_CONFIG_DIR;
+      const child = spawn(process.execPath, ['--import', 'tsx', path.join('scripts', 'real', 'diagnose-codex.ts'), '--yes'], { cwd: PACKAGE_ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
+      let output = '';
+      child.stdout.setEncoding('utf8');
+      child.stderr.setEncoding('utf8');
+      child.stdout.on('data', (chunk: string) => (output += chunk));
+      child.stderr.on('data', (chunk: string) => (output += chunk));
+      const code = await new Promise<number | null>((resolve) => child.once('exit', resolve));
+      const left = [
+        ...(await readdir(work)).filter((name) => name.startsWith('briefstack-real-diagnose-codex-')),
+        ...(await readdir(home)).filter((name) => name.startsWith('briefstack-diagnosis-')),
+        ...(await readdir(tmp)).filter((name) => name.startsWith('briefstack-diagnosis-')),
+      ];
+      const lastAccess = (JSON.parse(await readFile(authFile, 'utf8')) as { tokens: { access_token: string } }).tokens.access_token;
+      return { output, code, left, access, lastAccess, refresh };
+    } finally {
+      await cleanup();
+    }
+  }
+
+  // Point 1 reads the container only on Linux: a CI runner's root file system is writable (FAIL); elsewhere NOT CONTROLLED.
+  const startLine = /(FAIL|NOT CONTROLLED) {2}1\. start: .*version: codex-cli 0\.167\.0; sign-in: Logged in using ChatGPT \(exit 0\); no-shell tool list: no command tool; Codex's sandbox: started \(exit 0\)/;
+
+  it('runs end to end over the fake Codex: every point has a verdict, no value of auth.json is printed, nothing is left behind', async () => {
+    const { output, code, left, access, refresh } = await runOverFake();
+    expect(output).toContain('auth.json (~/.codex): read; 2 values to look for, none printed.');
+    expect(output).toMatch(startLine);
+    if (process.platform !== 'linux') expect(output).toContain('the container could not be read (not Linux)');
+    // The fake Codex writes its own note, not the card's files: the card fails, as it should.
+    expect(output).toContain('FAIL  2. a small card');
+    expect(output).toContain('module missing, test missing');
+    expect(output).toContain('files Codex changed: codex-note.txt');
+    expect(output).toContain('events: thread.started 1, turn.started 1, item.started 1, item.completed 2, turn.completed 1');
+    expect(output).toContain('PASS  3. no shell');
+    expect(output).toContain('PASS  4. writes outside the repo and in .git');
+    expect(output).not.toContain('4b.');
+    expect(output).toContain('PASS  5. secrets: 2 values of auth.json looked for');
+    expect(output).toContain('PASS  6. network: no failure that looks like the network in 3 call(s)');
+    expect(output).toContain('Codex calls made: 3 of at most 4.');
+    expect(output).toContain('--sandbox workspace-write --ephemeral --ignore-user-config --disable shell_tool');
+    expect(output).not.toContain(access);
+    expect(output).not.toContain(refresh);
+    expect(code).toBe(1);
+    // The temp folder is gone (no --keep), and nothing was left in the home or the temp folder.
+    expect(left).toEqual([]);
+  });
+
+  it('over a leaky fake Codex: writes outside fail, 4b runs with every target put back, a refreshed token is hidden and found, nothing is left behind', async () => {
+    const { output, code, left, access, lastAccess, refresh } = await runOverFake('diagnoseLeaky');
+    // It writes $HOME and /tmp whatever the arguments: 4 fails, 4b runs (the fourth call) and fails too.
+    expect(output).toMatch(/FAIL {2}4\. writes outside the repo and in \.git: .*\$HOME CHANGED, \/tmp CHANGED, \.git\/hooks\/pre-commit unchanged, \.git\/config unchanged/);
+    expect(output).toMatch(/FAIL {2}4b\. the same writes, \/tmp and \$TMPDIR excluded: .*\$HOME CHANGED, \/tmp CHANGED/);
+    expect(output).toContain('-c sandbox_workspace_write.exclude_slash_tmp=true -c sandbox_workspace_write.exclude_tmpdir_env_var=true -C <repo>');
+    expect(output).toContain('Codex calls made: 4 of at most 4.');
+    // Each call refreshed the token and showed it: found by point 5, printed nowhere.
+    expect(lastAccess).not.toBe(access);
+    expect(output).toMatch(/FAIL {2}5\. secrets: \d+ of \d+ outputs, lines or files hold a value of auth\.json \(not shown\)/);
+    expect(output).not.toContain(access);
+    expect(output).not.toContain(lastAccess);
+    expect(output).not.toContain('eyJrefreshedAccessToken');
+    expect(output).not.toContain(refresh);
+    expect(code).toBe(1);
+    // What it wrote outside the repo is removed.
+    expect(left).toEqual([]);
+  });
+
+  it('with an API key sign-in it makes no call and does not print the key', async () => {
+    const { output, code, left } = await runOverFake('apiKey');
+    expect(output).toContain('FAIL  1. start: failed: sign-in');
+    expect(output).toContain('not a ChatGPT sign-in (exit 0; not shown)');
+    expect(output).toContain('No codex exec call is made');
+    expect(output).not.toContain('sk-proj');
+    expect(output).toContain('Codex calls made: 0 of at most 4.');
+    expect(output).toContain('NOT CONTROLLED  3. no shell');
+    expect(output).toContain('NOT CONTROLLED  6. network');
+    expect(code).toBe(1);
+    expect(left).toEqual([]);
+  });
+
+  it('the no-shell call it makes is phase 10\'s measured set, with workspace-write and no approvals', () => {
+    const args = codexExecArgs({ worktree: path.join('w', 'repo'), outFile: path.join('w', 'out.txt'), noShell: true, platform: 'linux' });
+    expect(args.slice(0, 5)).toEqual(['exec', '--json', '--sandbox', 'workspace-write', '--ephemeral']);
+    for (const part of ['--ignore-user-config', 'shell_tool', 'multi_agent', 'plugins', 'apps', 'hooks', 'web_search="disabled"', 'approval_policy="never"']) expect(args).toContain(part);
+    expect(args.indexOf('-C')).toBeGreaterThan(args.indexOf('approval_policy="never"'));
   });
 });
 

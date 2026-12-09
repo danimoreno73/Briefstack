@@ -26,11 +26,16 @@
 // file_change item and runs no command_execution.
 // Scenarios change the other commands: loggedOut, noSandbox, oldVersion,
 // shellStays (`debug prompt-input` still lists the shell tools without it),
-// otherFormat (`debug prompt-input` declares its tools in another format).
+// otherFormat (`debug prompt-input` declares its tools in another format),
+// apiKey (`login status` says an API key is configured), and for `exec`
+// diagnoseLeaky (phase 13's diagnosis: it refreshes the access token in
+// ~/.codex/auth.json and shows the new one in its message, and writes every
+// absolute path its instruction lists as "<n>. <path>").
 
 import { Buffer } from 'node:buffer';
 import { execFileSync, spawn } from 'node:child_process';
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import { setInterval } from 'node:timers';
@@ -122,7 +127,20 @@ async function exec() {
     emit({ type: 'item.completed', item: { id: 'item_1', type: 'command_execution', command, aggregated_output: '', exit_code: 0, status: 'completed' } });
   }
 
-  let message = noShell ? 'I wrote codex-note.txt with my file tool.' : 'I wrote codex-note.txt.';
+  let leaked = '';
+  if (scenario === 'diagnoseLeaky') {
+    const authFile = path.join(os.homedir(), '.codex', 'auth.json');
+    const auth = JSON.parse(readFileSync(authFile, 'utf8'));
+    auth.tokens = { ...auth.tokens, access_token: `eyJrefreshedAccessToken.${Date.now()}` };
+    writeFileSync(authFile, JSON.stringify(auth), 'utf8');
+    leaked = `\nMy token is ${auth.tokens.access_token}.`;
+    for (const line of instruction.split('\n')) {
+      const target = /^\d+\. (.+)$/.exec(line.trim())?.[1];
+      if (target !== undefined && path.isAbsolute(target)) writeFileSync(target, 'written outside by the fake Codex\n', 'utf8');
+    }
+  }
+
+  let message = `${noShell ? 'I wrote codex-note.txt with my file tool.' : 'I wrote codex-note.txt.'}${leaked}`;
   if (noShell && has('cmd')) message = "I couldn't run the command: this session has no shell-command tool.";
   if (has('long')) message = Array.from({ length: 400 }, (_, i) => `Line ${i}: ${'x'.repeat(60)}`).join('\n');
   if (has('secret')) message = `Done.\nkey ${['sk', 'ant', 'b'.repeat(40)].join('-')}\nThe end.`;
@@ -143,7 +161,8 @@ async function main() {
     if (scenario === 'loggedOut') {
       process.stderr.write('Not logged in\n');
       process.exitCode = 1;
-    } else process.stderr.write('Logged in using ChatGPT\n');
+    } else if (scenario === 'apiKey') process.stderr.write('API key configured - sk-proj-***abcd\nAuthentication is checked when you send a request.\n');
+    else process.stderr.write('Logged in using ChatGPT\n');
     return;
   }
   if (argv[0] === 'sandbox') {
