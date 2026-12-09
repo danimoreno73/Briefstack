@@ -9402,7 +9402,13 @@ check the model's page and OpenRouter's privacy settings. The Anthropic model is
 alternative, and server.md now says, next to the example, that the
 hardened container also needs `"providerSubprocessScrub": false`.
 
-## Phase 13: H0 (2026-12-09, Codex CLI 0.167.0, Claude Code 2.1.341, SDK 0.3.286)
+## Phase 13: H0 (2026-12-09, Codex CLI 0.167.0, SDK 0.3.286)
+
+Versions: Codex CLI 0.167.0 is the one on the user's computer, and the one
+the container's image is to pin. The SDK 0.3.286 pins Claude Code 2.1.286
+(`claudeCodeVersion`), whose types are read below; the user's computer runs
+Claude Code 2.1.341, where the environment variables named below were also
+seen in the binary's strings.
 
 The points of [BRIEF-phase-13.md](BRIEF-phase-13.md) §6 that code and
 documentation answer (7 to 12), read on 2026-12-09 without any real call:
@@ -9452,9 +9458,9 @@ and [Using Codex with your ChatGPT plan](https://help.openai.com/en/articles/113
 - **Other limit-like failures:** "exceeded retry limit, last status: 429"
   (`RetryLimitReachedError`), "unexpected status 429: …"
   (`UnexpectedResponseError`), and workspace texts ("out of credits", "spend
-  cap") that do not apply to a personal Free account. Where `resets_at` is
-  read from the server's answer and Codex's own retry counts were not found
-  in the files read.
+  cap") that do not apply to a personal Free account. Two things were not
+  found in the files read: which field of the server's answer `resets_at`
+  is read from, and how many times Codex retries a 429 by itself.
 - **Conclusion.** The brief's §2.7 holds: M4 recognises "You’ve hit your
   usage limit" in `turn.failed` / `error` (and the 429 texts) and takes the
   reset from "try again at …" read in the server's own time zone (briefstack
@@ -9513,29 +9519,37 @@ sensitive.
   OpenRouter answers a rate-limited request with HTTP 429 and
   `{"error":{"code":429,"message":"Rate limit exceeded","metadata":{"error_type":"rate_limit_exceeded"}}}`;
   for its free-model limits the reset is in the `X-RateLimit-Reset` header
-  (milliseconds since the epoch), which Claude Code does not pass on to the
-  SDK as a field: the result's text may quote the body, never the headers.
-  So the reset is not known from a Claude Code round; per the brief, "as
-  measured in real, not assumed" (the real check of M6), and until then the
-  conservative reading: OpenRouter's daily window is the UTC day
-  (`free_model_daily_requests` is "recorded so far in the current UTC
-  day"), the per-minute one a minute.
+  (milliseconds since the epoch). The SDK's types have no field for a
+  response header, and none was found that carries it; whether the result's
+  text quotes the body or anything more is for the real check to show. So
+  the reset is not known from a Claude Code round. Per the brief it is "as
+  measured in real, not assumed" (the real check of M6). What OpenRouter
+  documents is a day counted in UTC (`free_model_daily_requests`, in `GET
+  /api/v1/key`, is "recorded so far in the current UTC day"); that is a
+  documented guess, not a measurement, and M4 must not treat it as known.
+  The same endpoint reports `used` and `remaining`, which the real check
+  can compare with briefstack's own count.
 - **What this changes in the design.** By the time briefstack sees the 429,
   Claude Code has already retried with backoff, and each retry may be one
   more request against the budget. M4 sets `CLAUDE_CODE_MAX_RETRIES` low for
   free workers' rounds (the brief's own "wait one minute, retry once" is then
   briefstack's), counts the `api_retry` messages, and treats a result with
   `api_error_status: 429` (or an `api_retry` with `error_status: 429` as the
-  last message) as the 429 of the brief's §2.7.
+  last message) as the 429 of the brief's §2.7. Left open for M4: how the
+  one retry runs (a new round on the card's worktree, or the card again from
+  its base) and what happens to the partial changes of the round that hit
+  the 429; the conservative choice is the card from its base.
 - **Codex.** See 7: a `turn.failed` or `error` message, exit code 1; the
   usage limit by its text, a plain 429 as "exceeded retry limit, last
   status: 429" or "unexpected status 429".
 
 ### 11. Where per-project settings and daily counters can live
 
-There is no per-project settings file today. The precedent is the checks the
-user confirmed per project, `<home>/checks/<slug>.json`
-(`src/tasks/checks.ts`): in briefstack's home, keyed by the project's slug,
+There is no per-project settings file for briefstack's own switches today.
+A project's note in the library holds data per project (its
+`briefstack-checks` block), but what the user confirmed is kept apart, in
+`<home>/checks/<slug>.json` (`src/tasks/checks.ts`): in briefstack's home,
+keyed by the project's slug,
 never in the project's repository (a project the user does not mark sends
 nothing; a file in the repo would travel with it and could be written by a
 round). The free-workers switch goes in the same way (one file per project
@@ -9555,7 +9569,15 @@ Windows), read at start, so they survive a restart. Worker settings
   of its assistant messages (subagents' included: they are requests too),
   plus each `api_retry` message (a request that failed and is sent again).
   The result's `num_turns` is a cross-check, not the count (it counts turns,
-  not retries or subagents).
+  not retries or subagents). **This is a lower bound.** A provider round
+  sends Claude Code's small-model calls to the provider too
+  (`ANTHROPIC_DEFAULT_HAIKU_MODEL` and `CLAUDE_CODE_SUBAGENT_MODEL` are the
+  provider's small model, `src/providers/env.ts`), and Claude Code's
+  auxiliary calls are not assistant messages (the SDK says `modelUsage`
+  leaves them out too). With 50 requests a day the difference matters: the
+  real check of M6 compares briefstack's count with OpenRouter's own
+  (`free_model_daily_requests.used`), and M4 keeps a margin until it is
+  measured.
 - **Codex events.** The JSONL has no per-request event. A call is at least
   one request; the completed items that only a model answer produces
   (`agent_message`, `file_change`, `mcp_tool_call`, `reasoning`) give an
@@ -9578,10 +9600,19 @@ Windows), read at start, so they survive a restart. Worker settings
   point 4 measures, and, if a write there passes, the same call with
   `-c sandbox_workspace_write.exclude_slash_tmp=true -c
   sandbox_workspace_write.exclude_tmpdir_env_var=true` (one more call).
-- **The Linux sandbox is Landlock and seccomp** through Codex's own helper
-  (`LandlockRestrict`, `SeccompInstall`, `codex-linux-sandbox`, in
-  `protocol/src/error.rs`), not bubblewrap: it needs no capability, and the
-  real run shows whether the container's seccomp profile lets it start.
+  **If a write in `/tmp` passes with briefstack's arguments and the
+  exclusion does not close it, that is a stop** (the brief's §2.9 says Codex
+  writes only in its card's worktree): Codex is not used on the server until
+  the user decides (§2.3).
+- **The Linux sandbox: not verified.** The error types name Landlock and
+  seccomp through Codex's own helper (`LandlockRestrict`, `SeccompInstall`,
+  `codex-linux-sandbox`, in `protocol/src/error.rs`); no bubblewrap was seen
+  in the files read, but that does not show Codex 0.167.0 never uses it, and
+  the container cannot run bubblewrap ("Phase 12: the user's decisions").
+  The real run's point 1 (Codex's sandbox without the model) and point 2
+  decide. **If Codex works there only with the container weakened**
+  (capabilities, a relaxed seccomp or AppArmor profile, namespaces) or with
+  a sandbox wider than `workspace-write`, that is the brief's §2.3 stop.
 - **Codex without its shell reads no file** ("Phase 10: H0", 1, call 5):
   editing a file needs its current lines in the instruction. The real
   run's point 2 also asks for an edit of a file whose content is in the
@@ -9598,7 +9629,30 @@ Windows), read at start, so they survive a restart. Worker settings
 ### Conclusion
 
 None of points 7 to 12 makes a decision of the brief's §2 impossible or
-unsafe. Two of them shape the design and are recorded for M3 and M4, not
-as stops: a Codex card carries what it needs of the files it edits, and a
-free worker's round limits Claude Code's own retries. Points 1 to 6 wait for
-the user's run.
+unsafe by itself. Three of them shape the design and are recorded for M3
+and M4: a Codex card carries what it needs of the files it edits; a free
+worker's round limits Claude Code's own retries; and the request count from
+the SDK's messages is a lower bound until it is measured. Two findings may
+still become the §2.3 stop, and only the real run can say: writes in `/tmp`
+that the exclusion does not close, and a Linux sandbox that does not start
+in the hardened container. Points 1 to 6 wait for the user's run.
+
+## Decisiones sin Dani (fase 13)
+
+Step 45 (H0 by code, the diagnosis script, version 1.4.1):
+
+- **The tag `phase-13-start` was not tried.** The step's prompt says the
+  session creates no tag; the brief's §9 asks for it "if refused, record it
+  and go on". The conservative reading: the user creates it, on `4cef400`
+  (the commit before phase 13's first change).
+- **No entry in IDEAS.md.** The plan is linked from this file and from
+  CLAUDE.md; IDEAS gets phase 13's open items when the phase closes, as for
+  the earlier phases.
+- **Open, for the user before M2: can a card in a sensitive area be moved
+  to a free worker on the start page?** The brief's §2.5 says both that the
+  user can change any card's worker and that sensitive areas always go to
+  Claude. Until the user answers, the conservative reading holds: the fixed
+  rule wins, and the page shows a sensitive card's worker as Claude, not
+  changeable. Either way the card's `area` is a scheduling hint, not a
+  boundary; the fixed filter of §2.8 (a diff that touches a sensitive area
+  is rejected) is what holds whatever the area said.

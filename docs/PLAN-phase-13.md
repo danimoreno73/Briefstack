@@ -20,7 +20,7 @@ Updated 2026-12-09.
 
 | # | Milestone | State |
 |---|---|---|
-| H0 | Verify before designing (BRIEF §6): points 7 to 12 by code and documentation; points 1 to 6 (and 7 in real, if a limit is reached) by the user inside the container | code and documentation done (step 45), decisions.md "Phase 13: H0"; `scripts/real/diagnose-codex.ts` prepared, **not run**; waiting for the user's run |
+| H0 | Verify before designing (BRIEF §6): points 7 to 12 by code and documentation; points 1 to 6 (and 7 in real, if a limit is reached) by the user inside the container | code and documentation done (step 45: `f4cf787`, its review's fixes after it), decisions.md "Phase 13: H0"; `scripts/real/diagnose-codex.ts` prepared (step 45), **not run**; waiting for the user's run |
 | M1 | Workers in `config.json` and Settings; Codex in server mode for builds (off by default); the per-project free-workers switch (off by default); the daily counters | not started |
 | M2 | Routing: the planner's `simple`/`normal` mark, the sensitive-area rule in code, the start page's assignment, each card's worker | not started |
 | M3 | Codex as a card's worker, without its shell (**only if H0's real result allows it**; otherwise dropped on the server and the user decides, the brief's §2.3) | not started |
@@ -60,7 +60,18 @@ Each point is in decisions.md, "Phase 13: H0", with its source.
 6. **`/tmp` and `$TMPDIR` are writable roots of Codex's `workspace-write`
    on Linux by default.** H0's real point 4 measures it with briefstack's
    exact arguments and, if a write there passes, the same call with them
-   excluded; M3 adds the exclusion if it closes it.
+   excluded; M3 adds the exclusion if it closes it. **If it does not, M3
+   stops**: Codex is not used on the server until the user decides (the
+   brief's §2.3 and §2.9).
+7. **Codex's Linux sandbox in the hardened container is not verified.**
+   If H0's real point 1 or 2 shows it starts only with the container
+   weakened, or with a sandbox wider than `workspace-write`, that is the
+   brief's §2.3 stop: Codex is dropped on the server, the phase goes on
+   with OpenRouter.
+8. **A free worker's request count from the SDK's messages is a lower
+   bound** (Claude Code's small-model and auxiliary calls also go to the
+   provider): M4 keeps a margin, and the real check compares it with
+   OpenRouter's own count.
 
 ## 2. Milestones
 
@@ -79,8 +90,10 @@ The planner's `simple`/`normal` mark; the sensitive-area rule in code (the
 tasks' guard and permissions, sign-in and sessions, secret handling, CI,
 `package.json` and lockfiles, `scripts/real/`); `simple` cards to a free
 worker with budget and a free slot, the rest to Claude; the start page shows
-and lets the user change each card's worker; at the threshold, phase 12's
-choice, with sensitive cards waiting for Claude.
+and lets the user change each card's worker, except that a sensitive card
+stays on Claude until the user answers the question open in decisions.md,
+"Decisiones sin Dani (fase 13)"; at the
+threshold, phase 12's choice, with sensitive cards waiting for Claude.
 
 ### M3 — Codex as a card's worker (conditional)
 Only if H0's real result shows Codex works in the container without
