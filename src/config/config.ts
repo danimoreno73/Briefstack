@@ -9,8 +9,11 @@ import {
   DEFAULT_MAX_ACTIVE_CREATIONS,
   DEFAULT_USAGE_WARN_FIVE_HOUR,
   DEFAULT_USAGE_WARN_WEEK,
+  DEFAULT_WORKER_MAX_CARDS,
   isImplementMinutes,
   isImplementToolCalls,
+  isWorkerDailyRequests,
+  isWorkerMaxCards,
   MAX_BUILD_SLOTS,
 } from './limits.js';
 
@@ -70,6 +73,48 @@ export interface BriefstackConfig {
   buildsAutoResume?: boolean;
   /** The most cards a build runs at once on this machine, 1 to 4 (phase 12); absent means 4, the build's own maximum. */
   buildSlotsCap?: number;
+  /**
+   * Codex as a free worker of builds (phase 13): off when absent. Written by
+   * hand only, in local and server mode: no page or API writes it. Nothing
+   * runs Codex on a build's card before M3 (BRIEF-phase-13 §2.9).
+   */
+  codexWorker?: CodexWorkerConfig;
+}
+
+/** `codexWorker` in `config.json` (phase 13). */
+export interface CodexWorkerConfig {
+  enabled: boolean;
+  /** The most cards at once, 1 to 4; `DEFAULT_WORKER_MAX_CARDS` when absent. */
+  maxCards?: number;
+  /** A cap on its requests a day; none when absent (its own 5-hour and weekly limits are what it answers with). */
+  dailyRequests?: number;
+}
+
+const CODEX_WORKER_FIELDS = new Set(['enabled', 'maxCards', 'dailyRequests']);
+
+/** The `codexWorker` field, or `undefined` when it is not a valid one: an object with only its fields, `enabled` a boolean. */
+export function parseCodexWorker(value: unknown): CodexWorkerConfig | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const raw = value as Record<string, unknown>;
+  if (Object.keys(raw).some((key) => !CODEX_WORKER_FIELDS.has(key))) return undefined;
+  if (typeof raw.enabled !== 'boolean') return undefined;
+  if (raw.maxCards !== undefined && !isWorkerMaxCards(raw.maxCards)) return undefined;
+  if (raw.dailyRequests !== undefined && !isWorkerDailyRequests(raw.dailyRequests)) return undefined;
+  return {
+    enabled: raw.enabled,
+    ...(raw.maxCards === undefined ? {} : { maxCards: raw.maxCards }),
+    ...(raw.dailyRequests === undefined ? {} : { dailyRequests: raw.dailyRequests }),
+  };
+}
+
+/** Codex as a free worker, with the defaults: off, one card at once, no daily cap of briefstack's own. */
+export function codexWorkerOf(config: BriefstackConfig): { enabled: boolean; maxCards: number; dailyRequests?: number } {
+  const worker = config.codexWorker;
+  return {
+    enabled: worker?.enabled === true,
+    maxCards: worker?.maxCards ?? DEFAULT_WORKER_MAX_CARDS,
+    ...(worker?.dailyRequests === undefined ? {} : { dailyRequests: worker.dailyRequests }),
+  };
 }
 
 
@@ -278,6 +323,11 @@ export function parseConfig(text: string, file: string): BriefstackConfig {
   if (raw.buildSlotsCap !== undefined) {
     if (!isSlotsCap(raw.buildSlotsCap)) invalid('buildSlotsCap', 'slotsCap');
     config.buildSlotsCap = raw.buildSlotsCap as number;
+  }
+  if (raw.codexWorker !== undefined) {
+    const worker = parseCodexWorker(raw.codexWorker);
+    if (worker === undefined) return invalid('codexWorker', 'codexWorker');
+    config.codexWorker = worker;
   }
   return config;
 }

@@ -25,6 +25,20 @@ export const MAX_BUILD_SLOTS = 4;
 /** A build resumes by itself after a restart at most this many times in a row without a card ending (phase 12). */
 export const MAX_AUTO_RESUMES = 3;
 
-const wholeIn =(value: unknown, min: number, max: number): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max;
+/**
+ * Free workers (BRIEF-phase-13 §2.2, 2.4 and 2.7): each one runs at most this
+ * many cards at once unless `config.json` says otherwise, and has this many
+ * requests a day, OpenRouter's lowest free limit (as `docs/server.md` cites
+ * it). Raising either is a `config.json` change.
+ */
+export const DEFAULT_WORKER_MAX_CARDS = 1;
+export const DEFAULT_WORKER_DAILY_REQUESTS = 50;
+export const MAX_WORKER_DAILY_REQUESTS = 100_000;
+export const isWorkerMaxCards = (value: unknown): value is number => wholeIn(value, 1, MAX_BUILD_SLOTS);
+export const isWorkerDailyRequests = (value: unknown): value is number => wholeIn(value, 1, MAX_WORKER_DAILY_REQUESTS);
+
+function wholeIn(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max;
+}
 export const isImplementMinutes = (value: unknown): value is number => wholeIn(value, MIN_IMPLEMENT_MINUTES, MAX_IMPLEMENT_MINUTES);
 export const isImplementToolCalls = (value: unknown): value is number => wholeIn(value, MIN_IMPLEMENT_TOOL_CALLS, MAX_IMPLEMENT_TOOL_CALLS);

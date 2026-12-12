@@ -25,7 +25,8 @@ const expectationEn: Record<FieldExpectation, string> = {
   implementToolCalls: 'a whole number from 20 to 1000',
   slotsCap: 'a whole number from 1 to 4',
   reserveProviders:
-    'a list of up to 8 providers, each with a unique name (lowercase letters, digits and -), baseUrl (https://, nothing after the path), model, keyFile (an absolute path) and, if wanted, smallModel and note, and no other field',
+    'a list of up to 8 providers, each with a unique name (lowercase letters, digits and -), baseUrl (https://, nothing after the path), model, keyFile (an absolute path) and, if wanted, smallModel, note, maxCards (1 to 4) and dailyRequests (1 to 100000), and no other field',
+  codexWorker: 'an object with enabled (true or false) and, if wanted, maxCards (1 to 4) and dailyRequests (1 to 100000), and no other field',
 };
 const expectationEs: Record<FieldExpectation, string> = {
   text: 'un texto no vacío',
@@ -40,7 +41,8 @@ const expectationEs: Record<FieldExpectation, string> = {
   implementToolCalls: 'un número entero de 20 a 1000',
   slotsCap: 'un número entero de 1 a 4',
   reserveProviders:
-    'una lista de hasta 8 proveedores, cada uno con un nombre único (minúsculas, dígitos y -), baseUrl (https://, nada tras la ruta), model, keyFile (una ruta absoluta) y, si se quiere, smallModel y note, y ningún otro campo',
+    'una lista de hasta 8 proveedores, cada uno con un nombre único (minúsculas, dígitos y -), baseUrl (https://, nada tras la ruta), model, keyFile (una ruta absoluta) y, si se quiere, smallModel, note, maxCards (de 1 a 4) y dailyRequests (de 1 a 100000), y ningún otro campo',
+  codexWorker: 'un objeto con enabled (true o false) y, si se quiere, maxCards (de 1 a 4) y dailyRequests (de 1 a 100000), y ningún otro campo',
 };
 
 type UnsafeReason = ErrorParams['task.unsafeDefinitions']['items'][number]['reason'];
