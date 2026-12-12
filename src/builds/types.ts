@@ -67,6 +67,14 @@ export const isRevertable = (record: { state: BuildState; applied?: unknown; rev
 /** A card's expected size (BRIEF-phase-11 §2, 7). */
 export const CARD_SIZES = ['S', 'M', 'L'] as const;
 export type CardSize = (typeof CARD_SIZES)[number];
+/**
+ * The planner's mark (BRIEF-phase-13 §2.5): `simple`, one area and a small
+ * mechanical change (tests, docs, a page, a bounded function), may go to a
+ * free worker; `normal` goes to Claude. A card without one reads `normal`.
+ */
+export const CARD_KINDS = ['simple', 'normal'] as const;
+export type CardKind = (typeof CARD_KINDS)[number];
+
 /** How many paths a card's area may name, and how long each may be. */
 export const MAX_AREA_PATHS = 10;
 export const MAX_AREA_PATH = 200;
@@ -156,6 +164,8 @@ export const queueItemSchema = z.strictObject({
   /** Paths or folders the card is expected to touch: a scheduling hint, not a boundary (BRIEF-phase-11 §4). */
   area: z.array(areaPathSchema).min(1).max(MAX_AREA_PATHS).optional(),
   size: z.enum(CARD_SIZES).optional(),
+  /** The planner's mark (phase 13); absent reads `normal`. */
+  kind: z.enum(CARD_KINDS).optional(),
 });
 export type QueueItem = z.infer<typeof queueItemSchema>;
 
@@ -169,9 +179,9 @@ export const planOutputSchema = z.strictObject({
 });
 export type PlanOutput = z.infer<typeof planOutputSchema>;
 
-/** What the planner session is asked for (its JSON schema): every card with its area and size (phase 11). */
+/** What the planner session is asked for (its JSON schema): every card with its area and size (phase 11) and its mark (phase 13). */
 export const plannerOutputSchema = planOutputSchema.extend({
-  tasks: z.array(queueItemSchema.extend({ area: z.array(areaPathSchema).min(1).max(MAX_AREA_PATHS), size: z.enum(CARD_SIZES) })).min(1).max(MAX_QUEUE),
+  tasks: z.array(queueItemSchema.extend({ area: z.array(areaPathSchema).min(1).max(MAX_AREA_PATHS), size: z.enum(CARD_SIZES), kind: z.enum(CARD_KINDS) })).min(1).max(MAX_QUEUE),
 });
 
 /**
@@ -203,6 +213,8 @@ const buildTaskSchema = z.object({
   /** The card's area and size (phase 11); absent in builds started before, and then the whole project. */
   area: z.array(z.string()).optional(),
   size: z.enum(CARD_SIZES).optional(),
+  /** The planner's mark as approved (phase 13); absent reads `normal`. */
+  kind: z.enum(CARD_KINDS).optional(),
   state: z.enum(BUILD_TASK_STATES),
   /** The phase 7 task that does it, once started. */
   taskId: z.string().regex(TASK_ID_RE).optional(),

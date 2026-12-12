@@ -507,6 +507,8 @@ export interface QueueItemUi {
   /** A card's area and size (phase 11). */
   area?: string[];
   size?: 'S' | 'M' | 'L';
+  /** The planner's mark (phase 13); absent reads normal. */
+  kind?: 'simple' | 'normal';
 }
 
 /** One task of a started build, with its progress (phase 9). */

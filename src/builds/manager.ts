@@ -454,6 +454,7 @@ export class BuildManager {
       dependsOn: [...task.dependsOn],
       ...(task.area === undefined ? {} : { area: task.area.map((item) => item.trim()) }),
       ...(task.size === undefined ? {} : { size: task.size }),
+      ...(task.kind === undefined ? {} : { kind: task.kind }),
       state: 'queued',
       rounds: 0,
     }));

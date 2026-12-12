@@ -147,6 +147,8 @@ interface Draft extends Omit<QueueItemUi, 'dependsOn' | 'area' | 'size'> {
   area: string;
   /** Empty when the plan gave none (a build planned before phase 11) and the user chose none: then none is sent. */
   size: 'S' | 'M' | 'L' | '';
+  /** The planner's mark (phase 13), sent back as it came; a card added here has none (it reads normal). */
+  kind?: 'simple' | 'normal';
 }
 
 /** What the start page offers for the slots (phase 11; the API's default without a value is one). */
@@ -160,7 +162,7 @@ function StartForm({ build, onStarted, defaults, slotsCap }: { build: BuildViewU
   const send = useSend();
   const plan = build.plan;
   const [items, setItems] = useState<Draft[]>(() =>
-    (plan?.tasks ?? []).map((task, i) => ({ key: i + 1, title: task.title, instruction: task.instruction, doneWhen: task.doneWhen, deps: [...task.dependsOn], area: (task.area ?? []).join('\n'), size: task.size ?? '' })),
+    (plan?.tasks ?? []).map((task, i) => ({ key: i + 1, title: task.title, instruction: task.instruction, doneWhen: task.doneWhen, deps: [...task.dependsOn], area: (task.area ?? []).join('\n'), size: task.size ?? '', ...(task.kind === undefined ? {} : { kind: task.kind }) })),
   );
   const [limit, setLimit] = useState(String(plan?.tasks.length ?? 1));
   const [slots, setSlots] = useState(String(Math.min(PAGE_SLOTS, maxSlots)));
@@ -214,7 +216,15 @@ function StartForm({ build, onStarted, defaults, slotsCap }: { build: BuildViewU
   const queue = (): QueueItemUi[] =>
     items.map((item) => {
       const area = areaPaths(item.area);
-      return { title: item.title, instruction: item.instruction, doneWhen: item.doneWhen, dependsOn: item.deps.map(position).filter((n) => n > 0), ...(area.length === 0 ? {} : { area }), ...(item.size === '' ? {} : { size: item.size }) };
+      return {
+        title: item.title,
+        instruction: item.instruction,
+        doneWhen: item.doneWhen,
+        dependsOn: item.deps.map(position).filter((n) => n > 0),
+        ...(area.length === 0 ? {} : { area }),
+        ...(item.size === '' ? {} : { size: item.size }),
+        ...(item.kind === undefined ? {} : { kind: item.kind }),
+      };
     });
 
   const start = () =>

@@ -30,14 +30,14 @@ export interface StartIssueFacts {
   max: number;
   line: number;
   checks: boolean;
-  fields: ('title' | 'instruction' | 'doneWhen' | 'dependsOn' | 'area' | 'size')[];
+  fields: ('title' | 'instruction' | 'doneWhen' | 'dependsOn' | 'area' | 'size' | 'kind')[];
   problem: 'empty' | 'spaces' | 'lines' | 'long' | 'secret' | 'invisible' | 'compound' | 'wildcard' | 'chars' | 'quote' | undefined;
   threshold: 'fiveHour' | 'week' | undefined;
 }
 
 const START_ISSUE_AREA = new Set(['empty', 'long', 'absolute', 'parent', 'chars', 'count']);
 const START_ISSUE_KEYS = new Set(['emptyQueue', 'tooManyTasks', 'taskInvalid', 'laterDependency', 'areaInvalid', 'sizeInvalid', 'limit', 'listTooLong', 'listLine', 'listDuplicate', 'fixRounds', 'slots', 'threshold', 'noChecks']);
-const START_ISSUE_FIELDS = new Set(['title', 'instruction', 'doneWhen', 'dependsOn', 'area', 'size']);
+const START_ISSUE_FIELDS = new Set(['title', 'instruction', 'doneWhen', 'dependsOn', 'area', 'size', 'kind']);
 const START_ISSUE_PROBLEMS = new Set(['empty', 'spaces', 'lines', 'long', 'secret', 'invisible', 'compound', 'wildcard', 'chars', 'quote']);
 
 /** Reads one item of `build.invalidStart`'s `items` into what the page may show. */
@@ -589,7 +589,7 @@ export const uiMessages = defineCatalogue({
     buildInvalidStartLead: 'The build cannot start:',
     buildStartIssue: (i: StartIssueFacts): string => {
       const list = i.checks ? 'checks' : 'approved commands';
-      const fields: Record<StartIssueFacts['fields'][number], string> = { title: 'title', instruction: 'instruction', doneWhen: '“done when”', dependsOn: 'depends on', area: 'area', size: 'size' };
+      const fields: Record<StartIssueFacts['fields'][number], string> = { title: 'title', instruction: 'instruction', doneWhen: '“done when”', dependsOn: 'depends on', area: 'area', size: 'size', kind: 'simple or normal' };
       const problems: Record<NonNullable<StartIssueFacts['problem']>, string> = {
         empty: 'it is empty',
         spaces: 'it has spaces at the start or end',
@@ -2063,7 +2063,7 @@ export const uiMessages = defineCatalogue({
     buildInvalidStartLead: 'El build no puede empezar:',
     buildStartIssue: (i: StartIssueFacts): string => {
       const list = i.checks ? 'las comprobaciones' : 'los comandos aprobados';
-      const fields: Record<StartIssueFacts['fields'][number], string> = { title: 'título', instruction: 'instrucción', doneWhen: '«hecha cuando»', dependsOn: 'depende de', area: 'zona', size: 'tamaño' };
+      const fields: Record<StartIssueFacts['fields'][number], string> = { title: 'título', instruction: 'instrucción', doneWhen: '«hecha cuando»', dependsOn: 'depende de', area: 'zona', size: 'tamaño', kind: 'sencilla o normal' };
       const problems: Record<NonNullable<StartIssueFacts['problem']>, string> = {
         empty: 'está vacía',
         spaces: 'tiene espacios al principio o al final',

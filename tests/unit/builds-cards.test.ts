@@ -90,6 +90,28 @@ describe('the planner\'s output', () => {
   });
 });
 
+// Phase 13, M2: the planner's simple/normal mark (BRIEF-phase-13 §2.5).
+describe('the planner\'s mark', () => {
+  it('is asked of every card, simple or normal, in the schema and in the prompt', () => {
+    const items = (PLAN_JSON_SCHEMA as { properties: { tasks: { items: { required: string[]; properties: Record<string, Record<string, unknown>> } } } }).properties.tasks.items;
+    expect(items.required).toContain('kind');
+    expect(items.properties.kind).toMatchObject({ enum: ['simple', 'normal'] });
+    expect(plannerOutputSchema.safeParse({ tasks: [{ ...CARD, area: ['src/'], size: 'S' }], commands: [], checks: [] }).success).toBe(false);
+    expect(plannerOutputSchema.safeParse({ tasks: [{ ...CARD, area: ['src/'], size: 'S', kind: 'simple' }], commands: [], checks: [] }).success).toBe(true);
+    const prompt = plannerPrompt({ brief: 'x' }, 'en', 'tag');
+    expect(prompt).toContain('"kind": "simple" for a small mechanical change in one area');
+    expect(prompt).toContain('when in doubt, "normal"');
+  });
+
+  it('is optional when read back (a card without it is normal), and only simple or normal', () => {
+    expect(queueItemSchema.parse({ ...CARD, kind: 'simple' })).toEqual({ ...CARD, kind: 'simple' });
+    expect(queueItemSchema.parse(CARD)).not.toHaveProperty('kind');
+    expect(queueItemSchema.safeParse({ ...CARD, kind: 'easy' }).success).toBe(false);
+    const plan: PlanOutput = { tasks: [{ ...CARD, kind: 'normal' }, { ...CARD, title: 'Old', dependsOn: [1] }], commands: [], checks: [] };
+    expect(validatePlanOutput(plan)).toEqual(plan);
+  });
+});
+
 describe('a build record from before phase 11', () => {
   it('reads without area, size or slots', () => {
     const record = {
