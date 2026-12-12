@@ -688,6 +688,25 @@ export const uiMessages = defineCatalogue({
       ({ present: 'Key file: present', missing: 'Key file: missing', empty: 'Key file: empty', tooLarge: 'Key file: too large to hold a key (over 4 KiB)' })[state],
     providerEndpoint: (reachable: boolean, status: number | undefined) => (reachable ? `Endpoint: answers${status === undefined ? '' : ` (HTTP ${status})`}` : 'Endpoint: no answer'),
     providerKeyNotChecked: 'Key: not checked (no call without cost is documented, so the key is never sent by the check)',
+    workersTitle: 'Free workers',
+    workersIntro:
+      'Workers a build may give simple cards to besides Claude: each reserve provider of config.json, and Codex. Their limits are written in config.json by hand, not here; raising a daily budget is a config.json change.',
+    workersDay: (day: string) => `Today (UTC): ${day}`,
+    workerLimits: (maxCards: number, daily: number) => `At most ${maxCards} card${maxCards === 1 ? '' : 's'} at once · ${daily} requests a day`,
+    workerUse: (used: number, left: number) => `Used today: ${used} · left: ${left}`,
+    workersCountNote:
+      'Requests are counted from the answers each round gets, so the count is a lower bound: Claude Code also makes small calls the count does not see. The day is the UTC day, as OpenRouter documents its free models\' count.',
+    workerCodexTitle: 'Codex',
+    workerCodexState: (enabled: boolean) => (enabled ? 'On in config.json ("codexWorker")' : 'Off (set "codexWorker" in config.json by hand to turn it on)'),
+    workerCodexLimits: (maxCards: number, daily: number | undefined) =>
+      `At most ${maxCards} card${maxCards === 1 ? '' : 's'} at once · ${daily === undefined ? 'no daily cap of briefstack\'s own: its own limits apply' : `${daily} requests a day`}`,
+    workerCodexUnavailable: 'Not available yet: Codex runs a build\'s cards only after milestone M3, once its check in the server\'s container is done.',
+    freeWorkersTitle: 'Free workers for this project',
+    freeWorkersOff: 'Off: every card of this project\'s builds runs on Claude, and no code goes to a third party.',
+    freeWorkersOn: 'On: simple cards of this project\'s builds may run on a free worker.',
+    freeWorkersSwitch: 'Let free workers take simple cards',
+    freeWorkersWhere:
+      'With it on, a card given to a free worker sends that card\'s code, prompts and command output to that worker\'s provider (OpenRouter, or ChatGPT for Codex). Check their training settings first: OpenRouter\'s privacy settings for free models, and ChatGPT\'s data controls for Codex. Cards in sensitive areas always stay on Claude.',
     buildPausing: 'Pausing once the cards at work end…',
     buildInterrupted: 'briefstack stopped while this build ran. Nothing resumes by itself: press Resume to go on.',
     buildPause: 'Pause',
@@ -2141,6 +2160,25 @@ export const uiMessages = defineCatalogue({
       ({ present: 'Fichero de la clave: presente', missing: 'Fichero de la clave: no está', empty: 'Fichero de la clave: vacío', tooLarge: 'Fichero de la clave: demasiado grande para ser una clave (más de 4 KiB)' })[state],
     providerEndpoint: (reachable: boolean, status: number | undefined) => (reachable ? `Endpoint: responde${status === undefined ? '' : ` (HTTP ${status})`}` : 'Endpoint: sin respuesta'),
     providerKeyNotChecked: 'Clave: sin comprobar (no hay ninguna llamada sin coste documentada, así que la comprobación nunca envía la clave)',
+    workersTitle: 'Trabajadores gratuitos',
+    workersIntro:
+      'Trabajadores a los que un build puede dar tarjetas sencillas además de Claude: cada proveedor de reserva de config.json, y Codex. Sus límites se escriben a mano en config.json, no aquí; subir un presupuesto diario es un cambio en config.json.',
+    workersDay: (day: string) => `Hoy (UTC): ${day}`,
+    workerLimits: (maxCards: number, daily: number) => `Como mucho ${maxCards} tarjeta${maxCards === 1 ? '' : 's'} a la vez · ${daily} peticiones al día`,
+    workerUse: (used: number, left: number) => `Usadas hoy: ${used} · quedan: ${left}`,
+    workersCountNote:
+      'Las peticiones se cuentan por las respuestas que recibe cada ronda, así que la cuenta es una cota inferior: Claude Code también hace llamadas pequeñas que no se ven. El día es el día UTC, como OpenRouter documenta la cuenta de sus modelos gratuitos.',
+    workerCodexTitle: 'Codex',
+    workerCodexState: (enabled: boolean) => (enabled ? 'Encendido en config.json ("codexWorker")' : 'Apagado (escribe "codexWorker" a mano en config.json para encenderlo)'),
+    workerCodexLimits: (maxCards: number, daily: number | undefined) =>
+      `Como mucho ${maxCards} tarjeta${maxCards === 1 ? '' : 's'} a la vez · ${daily === undefined ? 'sin tope diario propio de briefstack: valen sus propios límites' : `${daily} peticiones al día`}`,
+    workerCodexUnavailable: 'Aún no disponible: Codex ejecuta tarjetas de un build solo a partir del hito M3, cuando esté hecha su comprobación en el contenedor del servidor.',
+    freeWorkersTitle: 'Trabajadores gratuitos en este proyecto',
+    freeWorkersOff: 'Apagado: todas las tarjetas de los builds de este proyecto van a Claude y ningún código sale hacia terceros.',
+    freeWorkersOn: 'Encendido: las tarjetas sencillas de los builds de este proyecto pueden ir a un trabajador gratuito.',
+    freeWorkersSwitch: 'Dejar que los trabajadores gratuitos hagan tarjetas sencillas',
+    freeWorkersWhere:
+      'Encendido, una tarjeta que va a un trabajador gratuito envía su código, sus instrucciones y la salida de sus comandos al proveedor de ese trabajador (OpenRouter, o ChatGPT en el caso de Codex). Revisa antes sus ajustes de entrenamiento: los de privacidad de OpenRouter para los modelos gratuitos y los controles de datos de ChatGPT para Codex. Las tarjetas de zonas sensibles se quedan siempre en Claude.',
     buildPausing: 'Pausando cuando terminen las tarjetas en marcha…',
     buildInterrupted: 'briefstack se paró mientras este build trabajaba. Nada se reanuda solo: pulsa Reanudar para seguir.',
     buildPause: 'Pausar',

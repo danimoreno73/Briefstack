@@ -9,6 +9,7 @@ import { formatWhen } from './format.js';
 import { useApp, useDocumentTitle, useLoad, useSend } from './hooks.js';
 import { ConfirmModal, ErrorNote, LoadState, Note, UsageWarningModal, usageWarningIn } from './kit.js';
 import { routeHash } from './route.js';
+import { FreeWorkersSwitch } from './workers.js';
 import type { ProviderUi } from './types.js';
 import type { BuildTaskUi, BuildViewUi, ProjectBuildsUi, QueueItemUi, TaskProposalUi, UsageWarningView } from './types.js';
 
@@ -90,6 +91,8 @@ export function ProjectBuilds({ slug }: { slug: string }) {
           <p class="sub">{t.buildsIntro}</p>
           {action.error !== undefined && <ErrorNote error={action.error} />}
           {usageWarning !== undefined && <UsageWarningModal warning={usageWarning} onStart={() => void begin(true)} onCancel={() => setUsageWarning(undefined)} />}
+          {/* Phase 13, M1: the project's free-workers switch, off by default, remembered in briefstack's home. */}
+          <FreeWorkersSwitch slug={slug} />
           {data.plan.ok ? (
             <div class="btn-row">
               <button type="button" class="btn btn-primary" disabled={action.busy} onClick={() => void begin(false)} data-testid="build-implement">

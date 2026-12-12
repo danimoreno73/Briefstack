@@ -1255,6 +1255,41 @@ The status check, which reads no key:
 sent with no credential (any HTTP answer is `reachable`; `status` is its
 code). 404 `provider.notFound` for a name `config.json` does not have.
 
+## Free workers (phase 13)
+
+Workers a build may give simple cards to besides Claude
+([BRIEF-phase-13.md](BRIEF-phase-13.md)): each `reserveProviders` entry, and
+Codex. Their settings are `config.json`'s, written by hand; no route writes
+them:
+
+- per provider, `maxCards` (the most cards at once, 1 to 4, default 1) and
+  `dailyRequests` (its requests a day, default 50, OpenRouter's lowest free
+  limit; raising it is a `config.json` change). Without them a provider
+  behaves as in 1.4.x as a reserve.
+- `codexWorker`: `{ "enabled": boolean, "maxCards"?, "dailyRequests"? }`,
+  off when absent, in local and in server mode. Codex runs no build's card
+  before milestone M3.
+
+Each request a round on a provider sends is counted in
+`<home>/workers/usage.json`, per worker and UTC day, written through a temp
+file and a rename: it survives a restart and starts again the next UTC day.
+The count is a lower bound (decisions.md, "Phase 13: H0", 12); each round of
+a task also keeps its own `requests`. A project's switch is
+`<home>/workers/projects/<slug>.json`, never in the project's repository.
+
+### `GET /api/workers`
+
+`{ "day": "YYYY-MM-DD", "providers": [{ "kind": "provider", "name", "model", "maxCards", "dailyRequests", "usedToday", "left" }], "codex": { "kind": "codex", "enabled", "maxCards", "dailyRequests"?, "usedToday", "available": false } }`.
+`day` is the UTC day the counts belong to; `left` is never below 0. No key
+and no key file's path.
+
+### `GET /api/projects/:slug/free-workers`, `PUT /api/projects/:slug/free-workers`
+
+A project's free-workers switch: `{ "on": boolean }`, `false` until the
+user turns it on. `PUT` takes `{ "on": boolean }` and nothing else (400
+`web.invalidBody` otherwise) and answers the saved value. 404
+`task.projectNotFound` for a project the library does not have.
+
 ## CLI: `skills install`
 
 `briefstack skills install <project-dir> [--skill <name>] [--json]`. Without

@@ -32,6 +32,7 @@ import type { ServerMode } from './access.js';
 import { DeviceSessions, SignInLimiter, sessionToken, type DeviceRecord } from './sessions.js';
 import { signInRoutes } from './signin.js';
 import { providerRoutes } from './providers.js';
+import { workerRoutes } from './workers.js';
 import type { ProviderCheckDeps } from '../providers/check.js';
 
 export { sendJson } from './http.js';
@@ -176,6 +177,7 @@ function apiRoutes(options: WebServerOptions, auth: ServerAuth | undefined): Rou
     ...improveRoutes(options.improvements, { usage: options.usageCheck }),
     ...skillRoutes(options.skills),
     ...providerRoutes({ pathEnv, ...(options.providerCheck === undefined ? {} : { check: options.providerCheck }) }),
+    ...workerRoutes({ pathEnv }),
     ...codexRoutes(options.codex),
     ...buildRoutes(options.builds, { usage: options.usageCheck }),
     ...taskRoutes(options.tasks, {

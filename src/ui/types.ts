@@ -597,6 +597,13 @@ export interface ProviderUi {
   check?: ProviderCheckUi;
 }
 
+/** `GET /api/workers` (phase 13): each free worker's limits and use today, no key. */
+export interface WorkersUi {
+  day: string;
+  providers: { kind: 'provider'; name: string; model: string; maxCards: number; dailyRequests: number; usedToday: number; left: number }[];
+  codex: { kind: 'codex'; enabled: boolean; maxCards: number; dailyRequests?: number; usedToday: number; available: false };
+}
+
 export interface ProjectTasksUi {
   tasks: TaskViewUi[];
   checks: { command: string; confirmed: boolean }[];

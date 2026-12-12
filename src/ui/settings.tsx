@@ -6,6 +6,7 @@ import { ClaudeCard } from './claude.js';
 import { CodexCard } from './codex.js';
 import { DevicesCard } from './signin.js';
 import { ProvidersCard } from './providers.js';
+import { WorkersCard } from './workers.js';
 import { PathText } from './common.js';
 import { useApp, useDocumentTitle, useLoad, useSend } from './hooks.js';
 import { ErrorNote, LoadState, Note } from './kit.js';
@@ -123,6 +124,7 @@ export function SettingsPage() {
         <ClaudeCard />
         <CodexCard />
         <ProvidersCard />
+        <WorkersCard />
         <LoadState loaded={loaded}>
           {() => (
             <form class="settings" onSubmit={(event) => void save(event)}>
