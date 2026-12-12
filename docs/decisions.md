@@ -9711,3 +9711,39 @@ Step 45 (H0 by code, the diagnosis script, version 1.4.1):
     at most 5. What it wrote outside the temp folder is removed at the
     close, also after an error; `--keep` says what the temp folder holds
     (a hook and a filter Codex may have written, the raw outputs).
+
+Step 46, M1 (free workers' settings, counters and the per-project switch):
+
+- **Names and shapes.** A provider's limits are `maxCards` and
+  `dailyRequests` inside its `reserveProviders` entry (the most cards at
+  once is at most 4, `MAX_BUILD_SLOTS`; a day's requests at most 100000).
+  Codex's setting is one object, `codexWorker: { enabled, maxCards?,
+  dailyRequests? }`; without `dailyRequests` it has no cap of briefstack's
+  own, since its limits are ChatGPT's 5-hour and weekly ones, which it
+  answers with (H0, 7).
+- **No page writes a worker's setting, Codex's included, in local mode
+  too.** The prompt asks for "written by hand" in server mode only; nothing
+  runs Codex on a card before M3, so a switch on the page would turn on
+  nothing. M3 decides whether local mode gets one. `PUT /api/settings`
+  refuses `codexWorker` (its schema is strict).
+- **Every round on a provider counts**, a fixed slot's or phase 12's reserve
+  at the threshold alike: the budget is the provider's, whoever sent the
+  request. Claude's rounds count nowhere (the plan's usage is read as
+  before).
+- **What counts as a request** (H0, 12): a new API message id among the
+  round's assistant messages (subagents' too), each `api_retry`, and an
+  assistant message without an id once (by its uuid: a synthetic error
+  message stands for the attempt that failed). Counted live, so a restart
+  mid-round keeps what was sent; the round also keeps its own `requests`,
+  for M4's mean per card.
+- **Counter keys** are `provider:<name>` and `codex`: a provider may be named
+  `codex`.
+- **An unreadable counters file reads as no requests today** and is written
+  over at the next count. The other choice, every worker exhausted, would
+  stop free workers on a file error; until M4 enforces a budget the count
+  is shown, not acted on. M4 revisits it with the budget.
+- **The switch** is on the project's page (the builds section), saved at
+  once; `PUT` refuses a project the library has no note for. The start
+  page shows it again in M2.
+- **Settings' "Free workers" card is always shown**, also with no provider:
+  it says Codex's setting and that Codex is not available before M3.

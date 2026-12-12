@@ -25,7 +25,7 @@ user's decision; M3 waits for it).
 | # | Milestone | State |
 |---|---|---|
 | H0 | Verify before designing (BRIEF §6): points 7 to 12 by code and documentation; points 1 to 6 (and 7 in real, if a limit is reached) by the user inside the container | code and documentation done (step 45: `f4cf787`, review fixes `2bed5de`), decisions.md "Phase 13: H0"; `scripts/real/diagnose-codex.ts` prepared (step 45: `190583f`, `d0c9a6e`), in 1.4.1, **not run**; waiting for the user's run |
-| M1 | Workers in `config.json` and Settings; Codex in server mode for builds (off by default); the per-project free-workers switch (off by default); the daily counters | in progress (step 46), before H0's real result by the user's decision |
+| M1 | Workers in `config.json` and Settings; Codex in server mode for builds (off by default); the per-project free-workers switch (off by default); the daily counters | done in step 46 (`841473a`, `13158b2`, `2a99baa`, `74a1939`, and its docs), before H0's real result by the user's decision; nothing runs on a free worker in M1 but phase 12's reserve |
 | M2 | Routing: the planner's `simple`/`normal` mark, the sensitive-area rule in code, the start page's assignment, each card's worker | in progress (step 46), before H0's real result by the user's decision |
 | M3 | Codex as a card's worker, without its shell (**only if H0's real result allows it**; otherwise dropped on the server and the user decides, the brief's §2.3) | not started; **waits for H0's real result** |
 | M4 | Budgets, 429 handling, the fall back to Claude from scratch, Codex's limit answer | not started |

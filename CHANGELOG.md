@@ -14,6 +14,27 @@ changed (the Agent SDK stays 0.3.286, Claude Code 2.1.286); the image's
   `@hono/node-server` 2.1.11 (briefstack itself imports none of them); in
   development, eslint 10.17.0, typescript-eslint 8.75.0 and `minimatch`
   11.0.12. `npm audit` now finds no vulnerability.
+- **Free workers, settings and counters** (phase 13, M1; nothing runs on a
+  free worker yet but phase 12's reserve at the threshold):
+  - Each `reserveProviders` entry may set `maxCards` (the most cards it runs
+    at once as a free worker, 1 to 4, default 1) and `dailyRequests` (its
+    requests a day, default 50, OpenRouter's lowest free limit). Both are
+    optional; without them a reserve behaves as in 1.4.x. Raising a budget is
+    a `config.json` change.
+  - `codexWorker` (`{ "enabled": true }`, with optional `maxCards` and
+    `dailyRequests`) is Codex as a builds' worker: off unless written by hand,
+    in local and in server mode. Codex runs no build's card before M3, and
+    the page says so.
+  - Each round counts the requests it sends to its model (one per answer,
+    subagents' included, one per retry: a lower bound) and keeps them; a
+    round on a provider adds them to that provider's counter of the UTC day
+    in `<home>/workers/usage.json`, which survives a restart.
+  - Settings has a "Free workers" card: each worker's limits, its use today
+    and what is left, never a key. A project's page has its free-workers
+    switch, off by default and kept in `<home>/workers/projects/`, never in
+    the project's repository.
+  - API: `GET /api/workers`, `GET`/`PUT /api/projects/:slug/free-workers`
+    (docs/api.md, "Free workers").
 
 ## 1.4.1 — 2026-12-09
 
