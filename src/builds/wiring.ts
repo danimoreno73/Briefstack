@@ -4,7 +4,7 @@ import { PACKAGE_ROOT } from '../packageRoot.js';
 import type { TaskManager } from '../tasks/manager.js';
 import { activeWorkProfile } from '../tasks/wiring.js';
 import { loadUsageContext } from '../usage/index.js';
-import { providerRequestCounter } from '../workers/store.js';
+import { freeWorkersOn, providerRequestCounter, requestsToday } from '../workers/store.js';
 import { configThresholds } from '../usage/warning.js';
 import { BuildManager } from './manager.js';
 import { SdkBuildPlanner, type BuildPlanner } from './planner.js';
@@ -46,6 +46,12 @@ export async function createWebBuilds(options: WebBuildOptions): Promise<BuildMa
     slotsCap: async () => buildsSettingsOf((await read()).config).slotsCap,
     // Free workers' daily counters in the home (phase 13, M1): written in turn, through a temp file and a rename.
     countRequests: providerRequestCounter(paths.home),
+    // Phase 13, M2: the project's switch and the providers' use today, read at each use.
+    freeWorkers: (project) => freeWorkersOn(paths.home, project),
+    providerUse: async () => {
+      const used = await requestsToday(paths.home, new Date());
+      return new Map([...used].flatMap(([key, count]) => (key.startsWith('provider:') ? [[key.slice('provider:'.length), count] as const] : [])));
+    },
     pathEnv,
     ...(usage === undefined ? {} : { usage }),
     ...(options.creations === undefined

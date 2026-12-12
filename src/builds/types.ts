@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { EFFORT_LEVELS } from '../models.js';
 import { SLUG_RE } from '../spec/schema.js';
 import { buildBranchOf, TASK_ID_RE } from '../tasks/types.js';
+import { SENSITIVE_KINDS } from './sensitive.js';
 
 /**
  * A build (BRIEF-phase-9): a queue of tasks planned from a project's brief,
@@ -74,6 +75,20 @@ export type CardSize = (typeof CARD_SIZES)[number];
  */
 export const CARD_KINDS = ['simple', 'normal'] as const;
 export type CardKind = (typeof CARD_KINDS)[number];
+
+/** A reserve provider's name, as `config.json` takes it. */
+const providerNameSchema = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/);
+
+/**
+ * Who runs a card (phase 13): Claude (the default), a reserve provider by
+ * name as a fixed slot, or Codex (not before M3). Approved on the start page.
+ */
+export const cardWorkerSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('claude') }),
+  z.strictObject({ kind: z.literal('provider'), name: providerNameSchema }),
+  z.strictObject({ kind: z.literal('codex') }),
+]);
+export type CardWorker = z.infer<typeof cardWorkerSchema>;
 
 /** How many paths a card's area may name, and how long each may be. */
 export const MAX_AREA_PATHS = 10;
@@ -196,7 +211,7 @@ export const BUILD_TASK_STATES = ['queued', 'running', 'applied', 'waiting', 'sk
 export type BuildTaskState = (typeof BUILD_TASK_STATES)[number];
 
 /** Why a task waits. */
-export const WAIT_REASONS = ['checksFailed', 'denied', 'blocked', 'roundFailed', 'interrupted', 'notStarted', 'notApplied', 'roundsCap', 'conflict', 'joinChecksFailed'] as const;
+export const WAIT_REASONS = ['checksFailed', 'denied', 'blocked', 'roundFailed', 'interrupted', 'notStarted', 'notApplied', 'roundsCap', 'conflict', 'joinChecksFailed', 'workerMissing'] as const;
 
 /** Why a card was redone, or waits after its redo (phase 11): a textual conflict, or checks failing on the joined commit. */
 export const JOIN_FAILURES = ['conflict', 'checksFailed'] as const;
@@ -215,6 +230,10 @@ const buildTaskSchema = z.object({
   size: z.enum(CARD_SIZES).optional(),
   /** The planner's mark as approved (phase 13); absent reads `normal`. */
   kind: z.enum(CARD_KINDS).optional(),
+  /** The worker approved at the start (phase 13); absent: Claude, as in builds started before. */
+  worker: cardWorkerSchema.optional(),
+  /** Why the fixed rule keeps it on Claude (phase 13), from its area at the start; absent: not sensitive, or a build started before. */
+  sensitive: z.enum(SENSITIVE_KINDS).optional(),
   state: z.enum(BUILD_TASK_STATES),
   /** The phase 7 task that does it, once started. */
   taskId: z.string().regex(TASK_ID_RE).optional(),
@@ -271,6 +290,8 @@ export const buildSettingsSchema = z.object({
    * threshold.
    */
   reserve: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/).optional(),
+  /** The project's free workers were on at the start (phase 13): each provider's most cards at once then holds for the build's cards on it. */
+  freeWorkers: z.literal(true).optional(),
 });
 export type BuildSettings = z.infer<typeof buildSettingsSchema>;
 

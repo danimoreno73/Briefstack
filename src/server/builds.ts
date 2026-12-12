@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { BuildManager } from '../builds/manager.js';
+import { CARD_KINDS, cardWorkerSchema, MAX_AREA_PATH, MAX_AREA_PATHS, MAX_QUEUE } from '../builds/types.js';
 import { BriefstackError } from '../errors.js';
 import type { UsageCheck } from '../usage/warning.js';
 import { readJsonBody, sendJson } from './http.js';
@@ -29,6 +30,22 @@ const startBody = z.strictObject({
   slots: z.number().optional(),
   /** At the usage threshold, a reserve provider's name (phase 12); absent: pause. */
   reserve: z.string().max(40).optional(),
+  /** Each card's worker, in order (phase 13); absent: every card on Claude. The manager checks each against the fixed rules. */
+  workers: z.array(cardWorkerSchema).max(50).optional(),
+});
+
+/** The cards as the start page holds them now (phase 13): their areas and marks, and their titles and instructions to find the planner's area. */
+const routingBody = z.strictObject({
+  tasks: z
+    .array(
+      z.object({
+        area: z.array(z.string().max(MAX_AREA_PATH)).max(MAX_AREA_PATHS).optional(),
+        kind: z.enum(CARD_KINDS).optional(),
+        title: z.string().max(200).optional(),
+        instruction: z.string().max(5000).optional(),
+      }),
+    )
+    .max(MAX_QUEUE),
 });
 
 /** The page's confirmation of an action that stays (discard, cancel, revert). */
@@ -76,7 +93,29 @@ export function buildRoutes(manager: BuildManager | undefined, options: BuildRou
       'POST /api/builds/:id/start',
       async (req, res, params) => {
         const body = await readJsonBody(req, startBody);
-        sendJson(res, 200, await need().start(id(params), { tasks: body.tasks as never, limit: body.limit, commands: body.commands, checks: body.checks, fixRounds: body.fixRounds, thresholds: body.thresholds, ...(body.noChecks === true ? { noChecks: true } : {}), ...(body.slots === undefined ? {} : { slots: body.slots }), ...(body.reserve === undefined ? {} : { reserve: body.reserve }) }));
+        sendJson(
+          res,
+          200,
+          await need().start(id(params), {
+            tasks: body.tasks as never,
+            limit: body.limit,
+            commands: body.commands,
+            checks: body.checks,
+            fixRounds: body.fixRounds,
+            thresholds: body.thresholds,
+            ...(body.noChecks === true ? { noChecks: true } : {}),
+            ...(body.slots === undefined ? {} : { slots: body.slots }),
+            ...(body.reserve === undefined ? {} : { reserve: body.reserve }),
+            ...(body.workers === undefined ? {} : { workers: body.workers }),
+          }),
+        );
+      },
+    ],
+    [
+      'POST /api/builds/:id/routing',
+      async (req, res, params) => {
+        const body = await readJsonBody(req, routingBody);
+        sendJson(res, 200, await need().routing(id(params), body.tasks));
       },
     ],
     // Actions the page confirms first say so in the body; without it nothing changes, as for tasks (review of M5, I3).

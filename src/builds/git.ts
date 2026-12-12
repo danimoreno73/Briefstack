@@ -60,6 +60,23 @@ export async function commitsSince(projectDir: string, base: string | undefined,
   });
 }
 
+/** How many tracked files the sensitive-area rule reads at most; past it, a folder area is taken as sensitive. */
+export const MAX_ROUTING_FILES = 50_000;
+
+/**
+ * The files tracked at `commit`, relative with `/` (phase 13: what the
+ * sensitive-area rule reads under a card's folder), or `undefined` when git
+ * cannot list them or there are more than `MAX_ROUTING_FILES`.
+ */
+export async function filesAtCommit(projectDir: string, commit: string): Promise<string[] | undefined> {
+  return withSafeGit(projectDir, async (_git, run) => {
+    const listed = await run(['ls-tree', '-r', '-z', '--name-only', '--full-tree', commit]);
+    if (listed.code !== 0) return undefined;
+    const files = listed.stdout.split('\0').filter((file) => file !== '');
+    return files.length > MAX_ROUTING_FILES ? undefined : files;
+  });
+}
+
 /** The integration branch's head, or `undefined` when it is gone. */
 export function integrationHead(projectDir: string, branch: string): Promise<string | undefined> {
   return branchHead(projectDir, branch);

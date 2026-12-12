@@ -1,5 +1,6 @@
 import { describeCommand } from '../tasks/shell.js';
 import { redactSecretLines } from '../validate/secrets.js';
+import type { SensitiveKind } from './sensitive.js';
 import { MAX_AREA_PATH, MAX_AREA_PATHS, MAX_COMMAND_LENGTH, MAX_COMMANDS, type AreaProblem } from './types.js';
 
 /** Each area problem in English, as the server's error text says it (phase 11). */
@@ -107,7 +108,17 @@ export type StartIssue =
   | { key: 'fixRounds'; max: number }
   | { key: 'slots'; max: number }
   | { key: 'threshold'; name: string }
-  | { key: 'noChecks' };
+  | { key: 'noChecks' }
+  /** Phase 13: one worker per card, or none at all. */
+  | { key: 'workersCount' }
+  /** Phase 13: a card in a sensitive area on another worker than Claude (the user's decision of 2026-12-12). */
+  | { key: 'workerSensitive'; n: number; sensitive: SensitiveKind }
+  /** Phase 13: a free worker with the project's free workers off. */
+  | { key: 'workerOff'; n: number }
+  /** Phase 13: Codex, which runs no card before M3. */
+  | { key: 'workerUnavailable'; n: number }
+  /** Phase 13: a provider `config.json` does not have. */
+  | { key: 'workerUnknown'; n: number };
 
 export function startIssueText(issue: StartIssue): string {
   switch (issue.key) {
@@ -139,6 +150,16 @@ export function startIssueText(issue: StartIssue): string {
       return `usage threshold ${issue.name}: 1 to 100`;
     case 'noChecks':
       return 'no checks: confirm that every task with no denied command is then applied without any check';
+    case 'workersCount':
+      return 'workers: one per task';
+    case 'workerSensitive':
+      return `task ${issue.n}: its area is sensitive (${issue.sensitive}), so it runs on Claude`;
+    case 'workerOff':
+      return `task ${issue.n}: free workers are off for this project`;
+    case 'workerUnavailable':
+      return `task ${issue.n}: Codex is not available as a worker yet`;
+    case 'workerUnknown':
+      return `task ${issue.n}: that provider is not in config.json`;
   }
 }
 

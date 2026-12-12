@@ -41,9 +41,14 @@ import {
   type QueueItem,
   type WaitReason,
 } from './types.js';
-import { decideUsage, USAGE_RETRY_MS, type UsageReading } from './usage.js';
-import type { ReserveProvider } from '../providers/config.js';
+import { decideUsage, USAGE_RETRY_MS, type UsageDecision, type UsageReading } from './usage.js';
+import { workerLimitsOf, type ReserveProvider } from '../providers/config.js';
 import { readProviderKey } from '../providers/env.js';
+import { headOf } from '../tasks/git.js';
+import { filesAtCommit } from './git.js';
+import { proposeWorkers, workerIssues } from './routing.js';
+import { cardSensitivity, type SensitiveKind } from './sensitive.js';
+import type { CardKind, CardWorker } from './types.js';
 
 /**
  * Builds (BRIEF-phase-9): planning a queue from a project's brief, starting
@@ -68,7 +73,25 @@ export interface BuildStartInput {
   slots?: number;
   /** At the usage threshold, go on with this reserve provider (phase 12); absent: pause, as before. */
   reserve?: string;
+  /** Each card's worker, in order (phase 13, M2); absent: every card on Claude, as in 1.4.x. */
+  workers?: CardWorker[];
 }
+
+/** What the start page shows of a planned build's routing (phase 13, M2). */
+export interface RoutingView {
+  /** The project's free-workers switch now. */
+  freeWorkers: boolean;
+  /** Each card, in order: why the fixed rule keeps it on Claude, and the worker proposed. */
+  cards: { sensitive?: SensitiveKind; worker: CardWorker }[];
+  /** The reserve providers a card may go to, with their limits and requests left today. */
+  providers: { name: string; model: string; maxCards: number; dailyRequests: number; left: number }[];
+}
+
+/** A usage reading that pauses the build: why, until when, and the readings. */
+type UsagePause = Extract<UsageDecision, { go: false }>;
+
+/** Where a card runs in a pass (phase 13): Claude (`provider` absent), a provider, or nowhere since its provider is gone. */
+type Placement = { provider?: ReserveProvider } | { missing: string };
 
 export interface BuildManagerOptions {
   store: BuildStore;
@@ -105,6 +128,10 @@ export interface BuildManagerOptions {
    * round on it sends them; never throws. Without it nothing is counted.
    */
   countRequests?: (provider: string, count: number) => void;
+  /** Whether a project's free workers are on (phase 13, M2), read at each routing, start and pass; off without it. */
+  freeWorkers?: (project: string) => Promise<boolean>;
+  /** Each reserve provider's requests counted today, by name (phase 13); none counted without it. */
+  providerUse?: () => Promise<ReadonlyMap<string, number>>;
 }
 
 /** How long a build waits for a free place in the shared limit before it tries again. */
@@ -143,6 +170,8 @@ interface Live {
 interface RunningCard {
   n: number;
   area: readonly string[] | undefined;
+  /** The reserve provider it runs on (phase 13: counted against the provider's most cards at once); absent: Claude. */
+  provider?: string;
   /** Its task, once started. */
   taskId?: string;
   /** Settles when the card's work ended (never rejects). */
@@ -421,6 +450,66 @@ export class BuildManager {
     return issues;
   }
 
+  /** Whether the project's free workers are on now (phase 13); off when it cannot be read. */
+  private async freeWorkersOn(project: string): Promise<boolean> {
+    return (await this.options.freeWorkers?.(project).catch(() => false)) ?? false;
+  }
+
+  /** The configured reserve providers now; none when config.json cannot be read. */
+  private async providersNow(): Promise<readonly ReserveProvider[]> {
+    return (await this.options.providers?.().catch(() => [])) ?? [];
+  }
+
+  /** The files tracked at `commit` (the project's head when absent), or `undefined` when git cannot list them. */
+  private async projectFiles(projectDir: string, commit?: string): Promise<string[] | undefined> {
+    const at = commit ?? (await headOf(projectDir).catch(() => undefined));
+    return at === undefined ? undefined : filesAtCommit(projectDir, at).catch(() => undefined);
+  }
+
+  /** Why each card is sensitive, by the fixed rule (phase 13), from its area as the page sent it. */
+  private sensitivityOf(
+    cards: readonly { area?: readonly string[] | undefined; title?: string | undefined; instruction?: string | undefined }[],
+    files: readonly string[] | undefined,
+    plan: readonly QueueItem[] = [],
+  ): (SensitiveKind | undefined)[] {
+    const clean = (area: unknown): string[] | undefined => (Array.isArray(area) ? area.filter((item): item is string => typeof item === 'string').map((item) => item.trim()) : undefined);
+    return cards.map((card) => {
+      const own = clean(card.area);
+      // Review of M2, I1: the area the planner gave the same card (by its title or its instruction) counts too, so
+      // editing a card's area on the start page cannot take it out of a sensitive area. A plan card without an area is
+      // the whole project.
+      const title = typeof card.title === 'string' ? card.title.trim() : undefined;
+      const instruction = typeof card.instruction === 'string' ? card.instruction.trim() : undefined;
+      const planned = plan.filter((item) => (title !== undefined && title !== '' && item.title.trim() === title) || (instruction !== undefined && instruction !== '' && item.instruction.trim() === instruction));
+      if (own === undefined || planned.some((item) => item.area === undefined)) return cardSensitivity(undefined, files);
+      return cardSensitivity([...own, ...planned.flatMap((item) => clean(item.area) ?? [])], files);
+    });
+  }
+
+  /**
+   * The start page's routing of a planned build (phase 13, M2): for the
+   * cards as the page holds them now, why each one is sensitive and the
+   * worker proposed, with the project's switch and the providers' room.
+   * Nothing is saved: the start recomputes it all at the project's head.
+   */
+  async routing(id: string, cards: readonly { area?: readonly string[] | undefined; kind?: CardKind | undefined; title?: string | undefined; instruction?: string | undefined }[]): Promise<RoutingView> {
+    const record = await this.load(id);
+    if (record.state !== 'planned') throw new BriefstackError('build.wrongState', { id, state: record.state });
+    const files = await this.projectFiles(record.projectDir);
+    const sensitive = this.sensitivityOf(cards, files, record.plan?.tasks);
+    const freeWorkers = await this.freeWorkersOn(record.project);
+    const use = (await this.options.providerUse?.().catch(() => undefined)) ?? new Map<string, number>();
+    const providers = (await this.providersNow()).map((provider) => {
+      const limits = workerLimitsOf(provider);
+      return { name: provider.name, model: provider.model, ...limits, left: Math.max(0, limits.dailyRequests - (use.get(provider.name) ?? 0)) };
+    });
+    const workers = proposeWorkers(
+      cards.map((card, i) => ({ kind: card.kind, sensitive: sensitive[i] })),
+      { freeWorkers, providers },
+    );
+    return { freeWorkers, cards: workers.map((worker, i) => ({ worker, ...(sensitive[i] === undefined ? {} : { sensitive: sensitive[i] }) })), providers };
+  }
+
   /**
    * Starts a planned build with what the user approved on the start page,
    * all of it recorded and never changed after: the queue, how many tasks,
@@ -444,6 +533,16 @@ export class BuildManager {
       throw new BriefstackError('build.reserveUnknown', { name: input.reserve });
     }
     const start = await this.preconditions(record.project, id);
+    // Phase 13, M2: the fixed rule of sensitive areas at the commit the build starts from, and the workers the page
+    // sent, checked again here whatever the page showed (the user's decision of 2026-12-12).
+    const sensitive = this.sensitivityOf(input.tasks, await this.projectFiles(start.dir, start.head), record.plan?.tasks);
+    const freeWorkers = await this.freeWorkersOn(record.project);
+    const workerItems = workerIssues(
+      input.tasks.map((task, i) => ({ kind: task.kind, sensitive: sensitive[i] })),
+      input.workers,
+      { freeWorkers, providers: (await this.providersNow()).map((provider) => provider.name) },
+    );
+    if (workerItems.length > 0) throw new BriefstackError('build.invalidStart', { issues: workerItems.map(startIssueText), items: workerItems });
     await createIntegrationBranch(start.dir, record.branch, start.head);
     const fixRounds = input.fixRounds;
     const tasks: BuildTask[] = input.tasks.map((task, i) => ({
@@ -455,6 +554,8 @@ export class BuildManager {
       ...(task.area === undefined ? {} : { area: task.area.map((item) => item.trim()) }),
       ...(task.size === undefined ? {} : { size: task.size }),
       ...(task.kind === undefined ? {} : { kind: task.kind }),
+      ...(input.workers?.[i] === undefined || input.workers[i].kind === 'claude' ? {} : { worker: input.workers[i] }),
+      ...(sensitive[i] === undefined ? {} : { sensitive: sensitive[i] }),
       state: 'queued',
       rounds: 0,
     }));
@@ -475,6 +576,7 @@ export class BuildManager {
         thresholds: { ...input.thresholds },
         ...(input.slots === undefined ? {} : { slots }),
         ...(input.reserve === undefined ? {} : { reserve: input.reserve }),
+        ...(freeWorkers ? { freeWorkers: true as const } : {}),
       },
       startedAt: this.now().toISOString(),
       updatedAt: this.now().toISOString(),
@@ -1047,13 +1149,16 @@ export class BuildManager {
     }
     // The machine's cap on slots (phase 12) bounds the build's own, read at each pass so a change in Settings counts.
     const slots = Math.min(settings.slots ?? 1, await this.slotsCapNow());
-    const batch = canStart ? this.readyCards(record, l, slots, settings.limit - started) : [];
+    // Phase 13, M2: each card on its worker, read at each pass (the providers, the project's switch).
+    const context = { providers: await this.providersNow(), freeWorkers: await this.freeWorkersOn(record.project) };
+    let batch = canStart ? this.readyCards(record, l, slots, settings.limit - started, context) : [];
     if (batch.length === 0) {
-      await this.anyCardEnd(l);
+      // Only a card whose provider has no free place (another build's cards hold it) could start: try again later.
+      if (l.running.size === 0) await this.sleep(l, this.options.slotRetryMs ?? SLOT_RETRY_MS);
+      else await this.anyCardEnd(l);
       return 'again';
     }
     // The plan usage before the cards of this pass start, unless the user just resumed it (H0, 5).
-    let provider: ReserveProvider | undefined;
     if (l.skipUsage) l.skipUsage = false;
     else {
       const gate = await this.usageGate(l, record);
@@ -1063,13 +1168,75 @@ export class BuildManager {
         return 'again';
       }
       if (gate === 'woken') return 'again';
-      // Over the threshold with a reserve: this pass's cards start on it (phase 12).
-      if (typeof gate === 'object') provider = gate.reserve;
+      if (typeof gate === 'object') {
+        // Over the threshold with a reserve (phase 12): this pass's Claude cards start on it, but never a sensitive
+        // one, which waits for Claude (BRIEF-phase-13 §2.5); a card on its own provider goes on as approved.
+        batch = this.readyCards(record, l, slots, settings.limit - started, { ...context, reserve: gate.reserve });
+        if (batch.length === 0) {
+          if (l.running.size > 0) await this.anyCardEnd(l);
+          // A sensitive card waits for Claude: the build pauses for the usage. A card held only by a full provider
+          // waits a moment instead (review of M2, minor).
+          else if (this.waitsForClaude(record, context)) {
+            if (await this.pauseForUsage(l, record, gate.decision)) return 'stop';
+          } else await this.sleep(l, this.options.slotRetryMs ?? SLOT_RETRY_MS);
+          return 'again';
+        }
+      }
     }
     // A pause or a cancel asked during the reading is taken before a card starts (review of M4, B1).
     if (l.cancelling || l.pausing || this.stopping) return 'again';
-    for (const card of batch) this.launch(l, record, card, provider);
+    for (const [card, placement] of batch) this.launch(l, record, card, placement);
     return 'again';
+  }
+
+  /**
+   * Whether a card that could start now is held over the threshold only
+   * because it is sensitive and runs on Claude (phase 13): one not on its own
+   * provider (none assigned, or the project's switch off since).
+   */
+  private waitsForClaude(record: BuildRecord, context: { freeWorkers: boolean }): boolean {
+    return record.tasks.some(
+      (task) =>
+        task.state === 'queued' &&
+        task.sensitive !== undefined &&
+        task.dependsOn.every((n) => record.tasks[n - 1]?.state === 'applied') &&
+        !(task.worker?.kind === 'provider' && context.freeWorkers),
+    );
+  }
+
+  /** How many cards run on each reserve provider now, over every build of this server (phase 13). */
+  private providerLoad(): Map<string, number> {
+    const load = new Map<string, number>();
+    for (const other of this.live.values()) {
+      for (const card of other.running.values()) if (card.provider !== undefined) load.set(card.provider, (load.get(card.provider) ?? 0) + 1);
+    }
+    return load;
+  }
+
+  /**
+   * Where a card runs in this pass (phase 13, M2), or `undefined` when it
+   * cannot start now:
+   * - assigned to a provider, with the project's free workers still on: that
+   *   provider, while its most cards at once (a build started with free
+   *   workers on) leaves room; its name alone when it left config.json;
+   * - otherwise Claude; over the threshold with a reserve, the reserve,
+   *   unless the card is sensitive (it waits for Claude), and within the
+   *   reserve's most cards at once when free workers were on at the start.
+   * A card the user moved to a provider whose switch went off since runs on
+   * Claude: the switch is the user's consent to send that project's code out.
+   */
+  private placeCard(record: BuildRecord, task: BuildTask, context: { providers: readonly ReserveProvider[]; freeWorkers: boolean; reserve?: ReserveProvider }, load: Map<string, number>): Placement | undefined {
+    const capped = record.settings?.freeWorkers === true;
+    const room = (provider: ReserveProvider): boolean => !capped || (load.get(provider.name) ?? 0) < workerLimitsOf(provider).maxCards;
+    const worker = task.worker;
+    if (worker?.kind === 'provider' && context.freeWorkers) {
+      const provider = context.providers.find((entry) => entry.name === worker.name);
+      if (provider === undefined) return { missing: worker.name };
+      return room(provider) ? { provider } : undefined;
+    }
+    if (context.reserve === undefined) return {};
+    if (task.sensitive !== undefined) return undefined;
+    return room(context.reserve) ? { provider: context.reserve } : undefined;
   }
 
   /**
@@ -1078,25 +1245,37 @@ export class BuildManager {
    * started before it in the pass (BRIEF-phase-11 §2, 4), while slots are
    * free and under how many may still start.
    */
-  private readyCards(record: BuildRecord, l: Live, slots: number, left: number): BuildTask[] {
+  private readyCards(
+    record: BuildRecord,
+    l: Live,
+    slots: number,
+    left: number,
+    context: { providers: readonly ReserveProvider[]; freeWorkers: boolean; reserve?: ReserveProvider },
+  ): [BuildTask, Placement][] {
     const busy: (readonly string[] | undefined)[] = [...l.running.values()].map((card) => card.area);
-    const out: BuildTask[] = [];
+    const load = this.providerLoad();
+    const out: [BuildTask, Placement][] = [];
     for (const task of record.tasks) {
       if (out.length >= Math.min(slots - l.running.size, left)) break;
       if (task.state !== 'queued' || l.running.has(task.n)) continue;
       if (!task.dependsOn.every((n) => record.tasks[n - 1]?.state === 'applied')) continue;
       if (busy.some((area) => areasOverlap(area, task.area))) continue;
+      // Phase 13: a card whose worker has no room now waits; the next ones may start (on their own workers).
+      const placement = this.placeCard(record, task, context, load);
+      if (placement === undefined) continue;
+      if ('provider' in placement && placement.provider !== undefined) load.set(placement.provider.name, (load.get(placement.provider.name) ?? 0) + 1);
       busy.push(task.area);
-      out.push(task);
+      out.push([task, placement]);
     }
     return out;
   }
 
   /** Starts a card's work without waiting for it; it is in `running` before any await. */
-  private launch(l: Live, record: BuildRecord, task: BuildTask, provider?: ReserveProvider): void {
-    const card: RunningCard = { n: task.n, area: task.area, done: Promise.resolve() };
+  private launch(l: Live, record: BuildRecord, task: BuildTask, placement: Placement): void {
+    const provider = 'provider' in placement ? placement.provider : undefined;
+    const card: RunningCard = { n: task.n, area: task.area, ...(provider === undefined ? {} : { provider: provider.name }), done: Promise.resolve() };
     l.running.set(task.n, card);
-    card.done = this.runCard(record, task.n, card, provider)
+    card.done = ('missing' in placement ? this.workerMissing(record.id, task.n, placement.missing) : this.runCard(record, task.n, card, provider))
       .catch((error: unknown) => {
         // A card that failed in a way the loop did not expect: nothing more starts, and the loop fails once no card is at work.
         l.failure ??= { error };
@@ -1105,6 +1284,15 @@ export class BuildManager {
         l.running.delete(task.n);
         l.waitingSlots.delete(task.n);
       });
+  }
+
+  /**
+   * A card approved for a provider that is no longer in config.json (phase
+   * 13): it waits for the user, with the provider's name, and starts no
+   * session. Moving it to Claude would be the fall back of M4.
+   */
+  private async workerMissing(id: string, n: number, name: string): Promise<void> {
+    await this.updateTask(id, n, { state: 'waiting', reason: 'workerMissing', detail: name });
   }
 
   /** Waits until a running card ends, or a stop or a cancel wakes the build. */
@@ -1158,7 +1346,7 @@ export class BuildManager {
    * ends and another could start), else `paused`: the build pauses and
    * resumes by itself at the time the reading gives (BRIEF-phase-11 §2, 6).
    */
-  private async usageGate(l: Live, record: BuildRecord): Promise<'go' | 'woken' | 'wait' | 'paused' | { reserve: ReserveProvider }> {
+  private async usageGate(l: Live, record: BuildRecord): Promise<'go' | 'woken' | 'wait' | 'paused' | { reserve: ReserveProvider; decision: UsagePause }> {
     const read = this.options.usage;
     const thresholds = record.settings?.thresholds;
     if (read === undefined || thresholds === undefined) return 'go';
@@ -1175,10 +1363,22 @@ export class BuildManager {
       const provider = ((await this.options.providers?.().catch(() => [])) ?? []).find((entry) => entry.name === reserveName);
       // The same rule as the round's (review of M4, 5): a key file the round would refuse pauses the build here
       // instead of failing its cards. The key read is dropped at once; the round reads it again when it starts.
-      if (provider !== undefined && (await readProviderKey(provider).then(() => true, () => false))) return { reserve: provider };
+      if (provider !== undefined && (await readProviderKey(provider).then(() => true, () => false))) return { reserve: provider, decision };
       reserveMissing = reserveName;
     }
     if (l.running.size > 0) return 'wait';
+    await this.pauseForUsage(l, record, decision, reserveMissing);
+    return 'paused';
+  }
+
+  /**
+   * Pauses the build for the plan's usage until `decision.until`, and
+   * resumes it then (BRIEF-phase-11 §2, 6): from the usage gate, or (phase
+   * 13) when over the threshold with a reserve only sensitive cards could
+   * start, and they wait for Claude. A cancel, a stop or the user's own pause
+   * that came meanwhile wins. `true`: the loop stops here.
+   */
+  private async pauseForUsage(l: Live, record: BuildRecord, decision: UsagePause, reserveMissing?: string): Promise<true> {
     await this.serial(l, async () => {
       const fresh = await this.load(record.id);
       // A cancel or a stop that came during the reading wins: no pause, no timer (review of M4, B1).
@@ -1204,7 +1404,7 @@ export class BuildManager {
       });
       this.wakeAt(record.id, decision.until);
     });
-    return 'paused';
+    return true;
   }
 
   /** Adds a provider round's requests to its daily counter (phase 13); a counter that fails never stops a card. */

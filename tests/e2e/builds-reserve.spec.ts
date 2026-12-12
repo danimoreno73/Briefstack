@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { updateConfig } from '../../src/config/index.js';
+import type { PlanOutput } from '../../src/builds/types.js';
 import type { TaskFakeScript } from '../../src/tasks/fakeRunner.js';
 import { clickNav, codeProject, E2E_RESERVE_KEY, expect, test, type App } from './fixtures.js';
 
@@ -22,9 +23,20 @@ async function goTo(page: Page, app: App, hash: string): Promise<void> {
   await page.evaluate((target) => (window.location.hash = target), hash);
 }
 
+// Each card with its area, as the planner gives them since phase 11: a card without one is the whole project, which
+// the sensitive-area rule (phase 13, M2) never gives to a reserve.
+const PLAN: PlanOutput = {
+  tasks: [
+    { title: 'Notes', instruction: 'Write NOTES.md.', doneWhen: 'NOTES.md exists.', dependsOn: [], area: ['NOTES.md'], size: 'S' },
+    { title: 'Summary', instruction: 'Write SUMMARY.md from the notes.', doneWhen: 'SUMMARY.md exists.', dependsOn: [1], area: ['SUMMARY.md'], size: 'S' },
+  ],
+  commands: ['npm test'],
+  checks: [],
+};
+
 test.describe('a build with a reserve provider', () => {
   // The first reading is over the 5-hour threshold, the second below it: Notes runs on the reserve, Summary on Claude.
-  test.use({ appOptions: { taskScript: byTitle, reserveProvider: true, buildUsage: [{ kind: 'ok', fiveHour: 95, sevenDay: 10 }, { kind: 'ok', fiveHour: 20, sevenDay: 10 }] } });
+  test.use({ appOptions: { taskScript: byTitle, reserveProvider: true, buildPlan: PLAN, buildUsage: [{ kind: 'ok', fiveHour: 95, sevenDay: 10 }, { kind: 'ok', fiveHour: 20, sevenDay: 10 }] } });
 
   test('the start page warns, the build goes on with the reserve at the threshold, and each card shows its provider', async ({ page, app }) => {
     await codeProject(app, 'garden', 'Garden', { 'docs/BRIEF.md': BRIEF });
