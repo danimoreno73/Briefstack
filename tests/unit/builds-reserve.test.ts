@@ -45,7 +45,7 @@ interface Setup {
   runner: TaskFakeRunner;
 }
 
-function setup(usage: UsageReading[], options: { providers?: ReserveProvider[] | (() => Promise<ReserveProvider[]>); checks?: TaskChecks } = {}): Setup {
+function setup(usage: UsageReading[], options: { providers?: ReserveProvider[] | (() => Promise<ReserveProvider[]>); checks?: TaskChecks; countRequests?: (provider: string, count: number) => void } = {}): Setup {
   const holder: { builds?: BuildManager } = {};
   const runner = new TaskFakeRunner({ script });
   const tasks = new TaskManager({
@@ -79,6 +79,7 @@ function setup(usage: UsageReading[], options: { providers?: ReserveProvider[] |
       typeof options.providers === 'function'
         ? options.providers
         : async () => (options.providers as ReserveProvider[] | undefined) ?? [{ name: 'deepseek', baseUrl: 'https://api.deepseek.invalid/anthropic', model: 'big-model', keyFile }],
+    ...(options.countRequests === undefined ? {} : { countRequests: options.countRequests }),
   });
   holder.builds = builds;
   return { builds, tasks, runner };
@@ -141,6 +142,27 @@ describe('a build with a reserve provider', SLOW, () => {
       // The key is in no record.
       expect(JSON.stringify(done)).not.toContain(KEY);
       expect(JSON.stringify(second)).not.toContain(KEY);
+    } finally {
+      await close(s);
+    }
+  });
+
+  // Phase 13, M1: a provider round's requests count against that provider's day; Claude's rounds count nowhere.
+  it('counts each provider round\'s requests for its provider, and keeps them with the round', async () => {
+    const counted: [string, number][] = [];
+    const s = setup([LOW, OVER, LOW], { countRequests: (provider, count) => counted.push([provider, count]) });
+    try {
+      const id = await startBuild(s);
+      await s.builds.idle(id);
+      const done = await s.builds.get(id);
+      expect(done.tasks.map((task) => task.provider ?? null)).toEqual([null, 'deepseek', null]);
+      // The fake round writes one file (one request) and ends its turn (one more).
+      expect(counted).toEqual([
+        ['deepseek', 1],
+        ['deepseek', 1],
+      ]);
+      const rounds = await Promise.all(done.tasks.map(async (task) => (await s.tasks.get(task.taskId as string)).rounds[0]?.requests));
+      expect(rounds).toEqual([2, 2, 2]);
     } finally {
       await close(s);
     }

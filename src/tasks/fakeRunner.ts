@@ -34,6 +34,8 @@ export type TaskFakeStep =
   | { kind: 'codex'; instruction: string; results?: CodexToolResult[] }
   | { kind: 'wait'; ms: number }
   | { kind: 'fail'; error: string }
+  /** More requests to the model than the steps' own (phase 13): retries, say. Each tool call and each turn's end already counts one. */
+  | { kind: 'requests'; count: number }
   /** The turn's end; `usage` is Claude's tokens so far, as the result message carries them (default `FAKE_USAGE` times the turns ended). */
   | { kind: 'end'; summary: string; usage?: ClaudeUsage };
 
@@ -157,6 +159,8 @@ class FakeRun {
   /** One tool call as the real runner records it: `tool.pre`, the guard, the dialog, then `tool.post` or a denial. */
   private async call(tool: string, input: Record<string, unknown>, agent: { agentId: string; agentType: string } | undefined, act: () => Promise<void>): Promise<boolean> {
     this.calls += 1;
+    // The model's answer that asked for the tool: one request (phase 13).
+    this.options.io.emit({ kind: 'requests', count: 1 });
     const toolUseId = `toolu_fake_${this.calls}`;
     await this.event('tool.pre', { tool, toolUseId, target: workTarget(tool, input, this.options.worktree), ...agent });
     const deny = async (reason: string) => {
@@ -241,8 +245,13 @@ class FakeRun {
           break;
         case 'fail':
           return { error: step.error };
+        case 'requests':
+          this.options.io.emit({ kind: 'requests', count: step.count });
+          break;
         case 'end': {
           this.summary = step.summary;
+          // The answer that ended the turn: one request (phase 13).
+          this.options.io.emit({ kind: 'requests', count: 1 });
           // A running total over the session's turns, as the SDK's result message gives it.
           this.turns += 1;
           const usage = step.usage ?? { input: FAKE_USAGE.input * this.turns, output: FAKE_USAGE.output * this.turns, cacheRead: FAKE_USAGE.cacheRead * this.turns, cacheCreation: FAKE_USAGE.cacheCreation * this.turns };

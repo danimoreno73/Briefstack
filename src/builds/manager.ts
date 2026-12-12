@@ -100,6 +100,11 @@ export interface BuildManagerOptions {
   providers?: () => Promise<readonly ReserveProvider[]>;
   /** The most cards a build runs at once on this machine (phase 12), read at each pass; `MAX_SLOTS` without it. */
   slotsCap?: () => Promise<number>;
+  /**
+   * Adds requests to a reserve provider's daily counter (phase 13, M1), as a
+   * round on it sends them; never throws. Without it nothing is counted.
+   */
+  countRequests?: (provider: string, count: number) => void;
 }
 
 /** How long a build waits for a free place in the shared limit before it tries again. */
@@ -1201,6 +1206,15 @@ export class BuildManager {
     return 'paused';
   }
 
+  /** Adds a provider round's requests to its daily counter (phase 13); a counter that fails never stops a card. */
+  private countRequests(provider: string, count: number): void {
+    try {
+      this.options.countRequests?.(provider, count);
+    } catch {
+      // Counted as a lower bound anyway.
+    }
+  }
+
   /** A paused build resumes by itself at `until` (the usage's reset), while this server runs. */
   private wakeAt(id: string, until: Date): void {
     const l = this.liveOf(id);
@@ -1284,6 +1298,8 @@ export class BuildManager {
       onDenied: (entry: { tool: string; text: string }) => denied.push(entry),
       // A card keeps the provider it started on for all its rounds, its fix rounds and its redo (phase 12).
       ...(provider === undefined ? {} : { provider }),
+      // Its requests count against that provider's day (phase 13, M1): a lower bound, the budget itself is M4's.
+      ...(provider === undefined ? {} : { onRequests: (count: number) => this.countRequests(provider.name, count) }),
     });
     for (;;) {
       const outcome = await this.attempt(record, n, card, round, denied, provider?.name);

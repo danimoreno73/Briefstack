@@ -13,7 +13,7 @@ import { evaluateTaskToolUse, type TaskGuardRules } from './guard.js';
 import { writeTaskRulesSync } from './guardCommand.js';
 import { createTaskToolsServer, type CodexDelegate } from '../codex/tool.js';
 import { TASK_TOOLS_SERVER_NAME } from '../codex/toolNames.js';
-import { claudeUsageOf, closeTaskSession, codexDelegateFor, openTaskSession, taskHookEvent, UNATTENDED_DENIED, UNATTENDED_QUESTION, workTarget, type TaskRunner, type TaskRunnerHandle, type TaskRunnerOutcome, type TaskRunnerStartOptions } from './runner.js';
+import { claudeUsageOf, closeTaskSession, codexDelegateFor, openTaskSession, requestsIn, taskHookEvent, UNATTENDED_DENIED, UNATTENDED_QUESTION, workTarget, type TaskRunner, type TaskRunnerHandle, type TaskRunnerOutcome, type TaskRunnerStartOptions } from './runner.js';
 import { taskFlagSettings, taskTools, TASK_ENV } from './session.js';
 import { isAnthropicCredential, prepareProviderConfigDir, providerConfigDir, providerEnvironment, readProviderKey, scrubBlockedStart } from '../providers/env.js';
 import { describeCommand, TaskApprovals, TASK_HOOK_TIMEOUT_S } from './shell.js';
@@ -154,6 +154,8 @@ class TaskSdkRun {
   private readonly donePromise: Promise<TaskRunnerOutcome>;
   private eventChain: Promise<void> = Promise.resolve();
   private opened = false;
+  /** The API message ids of the round's answers seen so far (phase 13). */
+  private readonly requestIds = new Set<string>();
 
   constructor(
     private readonly deps: TaskSdkRunnerDeps,
@@ -392,6 +394,9 @@ class TaskSdkRun {
 
   private onMessage(message: SDKMessage): void {
     this.armIdle();
+    // Requests to the round's model (phase 13): counted for a free worker's daily budget, a lower bound.
+    const requests = requestsIn(message, this.requestIds);
+    if (requests > 0) this.options.io.emit({ kind: 'requests', count: requests });
     if (message.type === 'system' && message.subtype === 'init') {
       this.initSeen = true;
       this.isOwn(message.session_id);

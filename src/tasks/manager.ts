@@ -43,6 +43,8 @@ export interface UnattendedRound {
   onDenied(entry: { tool: string; text: string }): void;
   /** The reserve provider the round runs on (phase 12); absent: Claude, as always. */
   provider?: ReserveProvider;
+  /** More requests the round sent to its model (phase 13), as they come: a free worker's daily counter. */
+  onRequests?(count: number): void;
 }
 
 /** Where a build's task starts (phase 9). */
@@ -1301,6 +1303,19 @@ export class TaskManager {
       // Only into the round whose session sent it, while it runs: a late result of an earlier session never lands in a new round.
       const target = l.record.rounds.at(-1);
       if (target !== undefined && target.n === round && target.finishedAt === undefined) target.claude = { ...event.usage };
+      return;
+    }
+    if (event.kind === 'requests') {
+      // Requests to the model (phase 13): kept with the round as its tokens are, and handed to the build at once, only
+      // from the session of the round that runs now.
+      const target = l.record.rounds.at(-1);
+      if (target === undefined || target.n !== round || target.finishedAt !== undefined) return;
+      target.requests = (target.requests ?? 0) + event.count;
+      try {
+        l.unattended?.onRequests?.(event.count);
+      } catch {
+        // A counter that fails never ends a round.
+      }
       return;
     }
     if (event.kind === 'denial') {

@@ -6,7 +6,7 @@ import type { HookCallback, Options, Query, SDKMessage } from '@anthropic-ai/cla
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { TrackedSpawn } from '../../src/creation/processTree.js';
 import type { QuestionRequest, QuestionResult } from '../../src/creation/types.js';
-import { claudeTokens, claudeUsageOf, UNATTENDED_DENIED, UNATTENDED_QUESTION, type TaskRunnerEvent, type TaskRunnerStartOptions } from '../../src/tasks/runner.js';
+import { claudeTokens, claudeUsageOf, requestsIn, UNATTENDED_DENIED, UNATTENDED_QUESTION, type TaskRunnerEvent, type TaskRunnerStartOptions } from '../../src/tasks/runner.js';
 import { TaskSdkRunner } from '../../src/tasks/sdkRunner.js';
 import { TaskApprovals, type ApprovalRequest, type ShellAnswer } from '../../src/tasks/shell.js';
 import { tempDir, writeTree } from '../helpers.js';
@@ -337,6 +337,41 @@ describe('TaskSdkRunner: tool calls', () => {
     expect(events[usage]).toEqual({ kind: 'usage', usage: { input: 105, output: 22, cacheRead: 300, cacheCreation: 40 } });
     handle.finish();
     await handle.done;
+  });
+
+  // Phase 13, M1 (decisions.md, "Phase 13: H0", 12): a round's requests, a lower bound.
+  it('reports one request per answer (one API message id, however many messages stream it) and one per api_retry', async () => {
+    const { handle } = start();
+    await until(() => options !== undefined, 'query');
+    fake.push({ type: 'system', subtype: 'init', session_id: SESSION, tools: [] });
+    const answer = (id: string, parent: string | null = null) => ({ type: 'assistant', session_id: SESSION, parent_tool_use_id: parent, uuid: `u-${id}-${Math.random()}`, message: { id, content: [] } });
+    fake.push(answer('msg_1'));
+    fake.push(answer('msg_1'));
+    fake.push({ type: 'system', subtype: 'api_retry', attempt: 1, max_retries: 10, retry_delay_ms: 500, error_status: 429, error: 'rate_limit', session_id: SESSION });
+    fake.push(answer('msg_2'));
+    // A subagent's answer is a request too.
+    fake.push(answer('msg_3', 'toolu_9'));
+    fake.push({ type: 'result', subtype: 'success', result: 'Done.', session_id: SESSION });
+    await until(() => events.some((event) => event.kind === 'status' && event.status === 'turnEnded'), 'the turn');
+    const requests = events.filter((event): event is Extract<TaskRunnerEvent, { kind: 'requests' }> => event.kind === 'requests');
+    expect(requests.reduce((sum, event) => sum + event.count, 0)).toBe(4);
+    handle.finish();
+    await handle.done;
+  });
+
+  it('requestsIn: new ids and retries count, a repeated id and other messages do not', () => {
+    const seen = new Set<string>();
+    expect(requestsIn({ type: 'assistant', message: { id: 'a' } }, seen)).toBe(1);
+    expect(requestsIn({ type: 'assistant', message: { id: 'a' } }, seen)).toBe(0);
+    expect(requestsIn({ type: 'assistant', message: { id: 'b' } }, seen)).toBe(1);
+    expect(requestsIn({ type: 'system', subtype: 'api_retry' }, seen)).toBe(1);
+    expect(requestsIn({ type: 'system', subtype: 'init' }, seen)).toBe(0);
+    expect(requestsIn({ type: 'result' }, seen)).toBe(0);
+    expect(requestsIn({ type: 'user' }, seen)).toBe(0);
+    expect(requestsIn(null, seen)).toBe(0);
+    // An answer without an id (a synthetic error) counts once by its uuid.
+    expect(requestsIn({ type: 'assistant', uuid: 'x', message: {} }, seen)).toBe(1);
+    expect(requestsIn({ type: 'assistant', uuid: 'x', message: {} }, seen)).toBe(0);
   });
 
   it('claudeUsageOf: modelUsage first, the main loop\'s usage without it, nothing from a message without counts', () => {

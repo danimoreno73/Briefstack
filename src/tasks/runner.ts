@@ -19,7 +19,13 @@ export type TaskRunnerEvent =
   | { kind: 'denial'; toolName: string; summary: string; agentType?: string; agentId?: string; toolUseId?: string; reason: string }
   | { kind: 'effort'; level: string; requested?: string }
   /** Claude's tokens so far in the round's session (each result message carries the running total). */
-  | { kind: 'usage'; usage: ClaudeUsage };
+  | { kind: 'usage'; usage: ClaudeUsage }
+  /**
+   * More requests the round's session sent to its model (phase 13; decisions.md, "Phase 13: H0", 12): one per
+   * assistant message with an id not seen before in the round (subagents' included), one per `api_retry`. A lower
+   * bound: Claude Code's auxiliary calls send no assistant message.
+   */
+  | { kind: 'requests'; count: number };
 
 export interface TaskRunnerIO {
   askQuestions(request: QuestionRequest): Promise<QuestionResult>;
@@ -109,6 +115,27 @@ export function claudeUsageOf(message: unknown): ClaudeUsage | undefined {
     return { input, output, cacheRead: count(fields.cache_read_input_tokens) ?? 0, cacheCreation: count(fields.cache_creation_input_tokens) ?? 0 };
   }
   return undefined;
+}
+
+/**
+ * How many new requests an SDK message shows (phase 13; decisions.md, "Phase
+ * 13: H0", 12): an assistant message whose API message id is not in `seen`
+ * (a streamed answer comes as several messages sharing one id; subagents'
+ * answers count too), or an `api_retry` (a request that failed and is sent
+ * again). `seen` keeps the ids of the round. Anything else is 0.
+ */
+export function requestsIn(message: unknown, seen: Set<string>): number {
+  if (typeof message !== 'object' || message === null) return 0;
+  const { type, subtype } = message as { type?: unknown; subtype?: unknown };
+  if (type === 'system' && subtype === 'api_retry') return 1;
+  if (type !== 'assistant') return 0;
+  const inner = (message as { message?: unknown }).message;
+  const id = typeof inner === 'object' && inner !== null ? (inner as { id?: unknown }).id : undefined;
+  // An answer without an id (a synthetic error message, say) still went out as a request once: counted, never twice.
+  const key = typeof id === 'string' && id !== '' ? id : `uuid:${String((message as { uuid?: unknown }).uuid ?? seen.size)}`;
+  if (seen.has(key)) return 0;
+  seen.add(key);
+  return 1;
 }
 
 /** Tokens without the cache (input + output: the main figure) and with it (plus cache reads and writes). */

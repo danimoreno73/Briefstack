@@ -96,6 +96,11 @@ const roundSchema = z.object({
    * provider's tokens, as the SDK counted them.
    */
   provider: z.string().optional(),
+  /**
+   * Requests the round's session sent to its model (phase 13; decisions.md,
+   * "Phase 13: H0", 12): a lower bound. Absent in rounds before it.
+   */
+  requests: z.int().min(0).optional(),
 });
 export type TaskRound = z.infer<typeof roundSchema>;
 
