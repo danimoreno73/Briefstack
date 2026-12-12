@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+**Server changes needed so far: none.** The dependency update below changes
+only `package-lock.json`: no direct dependency, start option, environment
+variable, host or Claude Code version changed (the Agent SDK stays 0.3.286,
+Claude Code 2.1.286); the image's `npm ci` picks the new lockfile.
+
+- **Dependencies:** `npm audit fix` (without `--force`) closes the 12
+  advisories `npm audit` reported (1 critical, 11 moderate). At run time, the
+  Agent SDK's MCP SDK now gets `cross-spawn` 7.1.2, `hono` 4.13.26 and
+  `@hono/node-server` 2.1.11 (briefstack itself imports none of them); in
+  development, eslint 10.17.0, typescript-eslint 8.75.0 and `minimatch`
+  11.0.12. `npm audit` now finds no vulnerability.
+
 ## 1.4.1 — 2026-12-09
 
 **Server changes needed: none.** No start option, environment variable,
