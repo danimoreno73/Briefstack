@@ -46,7 +46,11 @@ threshold, and Codex is off in server mode and never runs a build's card.
    secret handling, CI, `package.json` and lockfiles (new dependencies), and
    `scripts/real/`. `simple` cards go to a free worker with budget and a free
    slot; `normal` cards go to Claude. **The start page shows each card's
-   worker and the user can change any before starting**; nothing is asked
+   worker and the user can change any before starting** (note, 2026-12-12,
+   the user's decision: any card **outside the sensitive areas**; a
+   sensitive card is shown fixed on Claude with the reason and cannot be
+   moved, not even by hand; decisions.md, "Phase 13: the user's decisions
+   (2026-12-12)"); nothing is asked
    once the build runs. At the usage threshold, phase 12's choice stays
    (pause or reserve); with reserve, `normal` cards may also go to a free
    worker, never sensitive ones (those wait for Claude).
@@ -208,7 +212,10 @@ image, its folder, its hosts, its sign-in, the `config.json` settings).
 - Tag `phase-13-start` before the first change (if refused, record it and go
   on; the user creates it).
 - `docs/PLAN-phase-13.md` with milestones and a Status section kept current.
-- **H0's real part stops the work until the user's result arrives.** Then
+- **H0's real part stops the work until the user's result arrives** (note,
+  2026-12-12, the user's decision: M1 and M2 go ahead before it; M3 still
+  waits for it; decisions.md, "Phase 13: the user's decisions
+  (2026-12-12)"). Then
   the plan and the milestones go on without a stop for approval, unless: an
   H0 item makes a §2 decision impossible or unsafe; the work needs a change
   to the tasks' guard, S8 for ordinary tasks, phase 9's security model, or

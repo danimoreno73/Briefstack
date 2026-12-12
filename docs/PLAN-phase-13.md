@@ -9,21 +9,25 @@ tests green before each commit; CI checked after each push and green on
 Linux, Windows and macOS before the next milestone's first commit.
 
 **H0's real part stops the work** (the brief's §9): the user runs
-`scripts/real/diagnose-codex.ts` inside the server's container, and M1 does
-not start before that result is in decisions.md. After it, the milestones go
-on unattended unless a stop condition of the brief's §9 is met. Every choice
+`scripts/real/diagnose-codex.ts` inside the server's container, and M3 does
+not start before that result is in decisions.md. M1 and M2 go ahead before
+it, by the user's decision of 2026-12-12 (decisions.md, "Phase 13: the
+user's decisions (2026-12-12)"): neither runs Codex. After the result, the
+milestones go on unattended unless a stop condition of the brief's §9 is
+met. Every choice
 made without the user goes in decisions.md, "Decisiones sin Dani (fase 13)".
 
 ## 0. Status
 
-Updated 2026-12-09.
+Updated 2026-12-12 (step 46: M1 and M2 before H0's real result, by the
+user's decision; M3 waits for it).
 
 | # | Milestone | State |
 |---|---|---|
 | H0 | Verify before designing (BRIEF §6): points 7 to 12 by code and documentation; points 1 to 6 (and 7 in real, if a limit is reached) by the user inside the container | code and documentation done (step 45: `f4cf787`, review fixes `2bed5de`), decisions.md "Phase 13: H0"; `scripts/real/diagnose-codex.ts` prepared (step 45: `190583f`, `d0c9a6e`), in 1.4.1, **not run**; waiting for the user's run |
-| M1 | Workers in `config.json` and Settings; Codex in server mode for builds (off by default); the per-project free-workers switch (off by default); the daily counters | not started |
-| M2 | Routing: the planner's `simple`/`normal` mark, the sensitive-area rule in code, the start page's assignment, each card's worker | not started |
-| M3 | Codex as a card's worker, without its shell (**only if H0's real result allows it**; otherwise dropped on the server and the user decides, the brief's §2.3) | not started |
+| M1 | Workers in `config.json` and Settings; Codex in server mode for builds (off by default); the per-project free-workers switch (off by default); the daily counters | in progress (step 46), before H0's real result by the user's decision |
+| M2 | Routing: the planner's `simple`/`normal` mark, the sensitive-area rule in code, the start page's assignment, each card's worker | in progress (step 46), before H0's real result by the user's decision |
+| M3 | Codex as a card's worker, without its shell (**only if H0's real result allows it**; otherwise dropped on the server and the user decides, the brief's §2.3) | not started; **waits for H0's real result** |
 | M4 | Budgets, 429 handling, the fall back to Claude from scratch, Codex's limit answer | not started |
 | M5 | Quality: `freeFixRounds`, the fixed filter, the quick Claude review, the summary per worker | not started |
 | M6 | Docs (`docs/server.md`, README, `docs/api.md`, CHANGELOG) and the real check `check-build-free.ts`, prepared, not run | not started |
@@ -91,9 +95,9 @@ tasks' guard and permissions, sign-in and sessions, secret handling, CI,
 `package.json` and lockfiles, `scripts/real/`); `simple` cards to a free
 worker with budget and a free slot, the rest to Claude; the start page shows
 and lets the user change each card's worker, except that a sensitive card
-stays on Claude until the user answers the question open in decisions.md,
-"Decisiones sin Dani (fase 13)"; at the
-threshold, phase 12's choice, with sensitive cards waiting for Claude.
+stays fixed on Claude with its reason (the user's decision of 2026-12-12);
+at the threshold, phase 12's choice, with sensitive cards waiting for
+Claude.
 
 ### M3 — Codex as a card's worker (conditional)
 Only if H0's real result shows Codex works in the container without

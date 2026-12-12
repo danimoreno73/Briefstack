@@ -9637,6 +9637,27 @@ still become the §2.3 stop, and only the real run can say: writes in `/tmp`
 that the exclusion does not close, and a Linux sandbox that does not start
 in the hardened container. Points 1 to 6 wait for the user's run.
 
+## Phase 13: the user's decisions (2026-12-12)
+
+Given in step 46's prompt, while H0's real result is still to come:
+
+1. **M1 and M2 go ahead before H0's real result; M3 keeps waiting for it.**
+   Neither M1 (worker settings, counters, the per-project switch) nor M2
+   (the planner's mark, the sensitive-area rule, the start page's
+   assignment, running a card on its assigned provider) runs Codex or
+   depends on what the diagnosis measures. This replaces "no milestone
+   starts before H0's real result" (the brief's §9, the plan, CLAUDE.md) for
+   M1 and M2 only; M3 (Codex as a card's worker) still starts only once the
+   result is recorded here, and only if it allows it. M4 to M6 come after M3
+   in the plan's order.
+2. **A card in a sensitive area cannot be moved to a free worker, not even
+   by hand on the start page.** It is shown fixed on Claude, with the
+   reason. This answers the question left open in "Decisiones sin Dani
+   (fase 13)" and settles the brief's §2.5: "the user can change any
+   card's worker" applies to cards outside the sensitive areas. The server
+   refuses a start that assigns a sensitive card to another worker, whatever
+   the page sent.
+
 ## Decisiones sin Dani (fase 13)
 
 Step 45 (H0 by code, the diagnosis script, version 1.4.1):
@@ -9655,7 +9676,8 @@ Step 45 (H0 by code, the diagnosis script, version 1.4.1):
   rule wins, and the page shows a sensitive card's worker as Claude, not
   changeable. Either way the card's `area` is a scheduling hint, not a
   boundary; the fixed filter of §2.8 (a diff that touches a sensitive area
-  is rejected) is what holds whatever the area said.
+  is rejected) is what holds whatever the area said. **Answered by the user
+  on 2026-12-12: no** ("Phase 13: the user's decisions (2026-12-12)", 2).
 - **The diagnosis script (`scripts/real/diagnose-codex.ts`)**, beyond the
   prompt's list, after its review:
   - Its temp repository goes in the home volume (`BRIEFSTACK_REAL_WORKDIR`,
