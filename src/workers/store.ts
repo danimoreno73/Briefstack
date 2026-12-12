@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { SLUG_RE } from '../spec/schema.js';
@@ -58,14 +58,32 @@ async function retrying<T>(action: () => Promise<T>): Promise<T> {
 async function writeAtomic(file: string, value: unknown): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.${randomBytes(3).toString('hex')}.tmp`;
-  await writeFile(temp, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
-  await retrying(() => rename(temp, file));
+  try {
+    await writeFile(temp, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
+    await retrying(() => rename(temp, file));
+  } catch (error) {
+    // No temp file is left behind when the write or the rename fails for good (review of M1, minor 3).
+    await rm(temp, { force: true }).catch(() => undefined);
+    throw error;
+  }
 }
 
-/** The file's JSON, or `undefined` when it is missing, unreadable or not JSON. */
+/**
+ * The file's JSON, or `undefined` when it is missing or not JSON. Another
+ * read error (still busy after the retries, say) throws: read as "no file", a
+ * count added after it would write over every other worker's (review of M1,
+ * minor 1).
+ */
 async function readJson(file: string): Promise<unknown> {
+  let text: string;
   try {
-    return JSON.parse(await retrying(() => readFile(file, 'utf8'))) as unknown;
+    text = await retrying(() => readFile(file, 'utf8'));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  }
+  try {
+    return JSON.parse(text) as unknown;
   } catch {
     return undefined;
   }
@@ -88,7 +106,7 @@ function serial<T>(file: string, change: () => Promise<T>): Promise<T> {
   return run;
 }
 
-/** The counters as saved; an unreadable file reads as none (it holds only today's counts, which start again). */
+/** The counters as saved; a file that is not the counters' JSON reads as none (it holds only today's counts, which start again). */
 async function readUsage(home: string): Promise<UsageFile> {
   const parsed = usageSchema.safeParse(await readJson(usageFile(home)));
   return parsed.success ? parsed.data : { v: 1, workers: {} };
@@ -103,12 +121,18 @@ export async function requestsToday(home: string, now: Date): Promise<Map<Worker
   return out;
 }
 
-/** Adds `count` requests to a worker's counter of today, starting it again when its day changed. Gives the count after. */
-export function addRequests(home: string, key: WorkerKey, count: number, now: Date): Promise<number> {
+/**
+ * Adds `count` requests to a worker's counter of today, starting it again
+ * when its day changed. Gives the count after. `now` is read when the write
+ * runs, behind the ones queued before it: a count queued before midnight and
+ * written after it goes to the new day, never over it (review of M1, minor 2).
+ */
+export function addRequests(home: string, key: WorkerKey, count: number, now: Date | (() => Date)): Promise<number> {
   const file = usageFile(home);
   return serial(file, async () => {
-    if (!Number.isSafeInteger(count) || count <= 0) return (await requestsToday(home, now)).get(key) ?? 0;
-    const day = utcDay(now);
+    const at = typeof now === 'function' ? now() : now;
+    if (!Number.isSafeInteger(count) || count <= 0) return (await requestsToday(home, at)).get(key) ?? 0;
+    const day = utcDay(at);
     const saved = await readUsage(home);
     const before = saved.workers[key];
     const requests = (before?.day === day ? before.requests : 0) + count;
@@ -116,6 +140,19 @@ export function addRequests(home: string, key: WorkerKey, count: number, now: Da
     await writeAtomic(file, saved);
     return requests;
   });
+}
+
+/**
+ * What `briefstack web` gives builds to count a provider round's requests:
+ * each count added to `<home>/workers/usage.json` in turn, the day read when
+ * it is written; a write that fails is dropped (the count is a lower bound).
+ * The returned promise settles once the count is on disk.
+ */
+export function providerRequestCounter(home: string, now: () => Date = () => new Date()): (provider: string, count: number) => Promise<void> {
+  return (provider, count) => addRequests(home, providerKey(provider), count, now).then(
+    () => undefined,
+    () => undefined,
+  );
 }
 
 /** Whether a project's free workers are on: off when the project never said so (BRIEF-phase-13 §2.9). */

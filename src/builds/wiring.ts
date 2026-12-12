@@ -4,7 +4,7 @@ import { PACKAGE_ROOT } from '../packageRoot.js';
 import type { TaskManager } from '../tasks/manager.js';
 import { activeWorkProfile } from '../tasks/wiring.js';
 import { loadUsageContext } from '../usage/index.js';
-import { addRequests, providerKey } from '../workers/store.js';
+import { providerRequestCounter } from '../workers/store.js';
 import { configThresholds } from '../usage/warning.js';
 import { BuildManager } from './manager.js';
 import { SdkBuildPlanner, type BuildPlanner } from './planner.js';
@@ -45,7 +45,7 @@ export async function createWebBuilds(options: WebBuildOptions): Promise<BuildMa
     // The machine's cap on slots (phase 12), read at each pass.
     slotsCap: async () => buildsSettingsOf((await read()).config).slotsCap,
     // Free workers' daily counters in the home (phase 13, M1): written in turn, through a temp file and a rename.
-    countRequests: (provider, count) => void addRequests(paths.home, providerKey(provider), count, new Date()).catch(() => undefined),
+    countRequests: providerRequestCounter(paths.home),
     pathEnv,
     ...(usage === undefined ? {} : { usage }),
     ...(options.creations === undefined

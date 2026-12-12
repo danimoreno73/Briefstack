@@ -27,6 +27,7 @@ test.describe('free workers', () => {
     await expect(card.getByTestId('worker-limits')).toHaveText('At most 1 card at once · 50 requests a day');
     await expect(card.getByTestId('worker-use')).toHaveText('Used today: 12 · left: 38');
     await expect(card.getByTestId('worker-codex')).toContainText('Off (set "codexWorker" in config.json by hand to turn it on)');
+    await expect(card.getByTestId('worker-codex-use')).toHaveText('Used today: 0');
     await expect(card.getByTestId('worker-codex-unavailable')).toContainText('Not available yet');
     expect(await page.content()).not.toContain(E2E_RESERVE_KEY);
   });
@@ -36,7 +37,8 @@ test.describe('free workers', () => {
     await goTo(page, app, '#/projects/garden');
     const box = page.getByTestId('free-workers');
     await expect(box.getByTestId('free-workers-switch')).not.toBeChecked(SLOW);
-    await expect(box.getByTestId('free-workers-state')).toContainText('no code goes to a third party');
+    await expect(box.getByTestId('free-workers-state')).toContainText('no card of this project\'s builds is given to a free worker');
+    await expect(box.getByTestId('free-workers-state')).toContainText('Only a reserve provider you choose at a build\'s start');
     await expect(box).toContainText('OpenRouter\'s privacy settings for free models');
     await box.getByTestId('free-workers-switch').check();
     await expect(box.getByTestId('free-workers-state')).toContainText('simple cards of this project\'s builds may run on a free worker');

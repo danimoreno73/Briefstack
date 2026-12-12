@@ -44,6 +44,9 @@ export function WorkersCard() {
                   <strong>{t.workerCodexTitle}</strong> · {t.workerCodexState(data.codex.enabled)}
                 </p>
                 <p class="t-small muted">{t.workerCodexLimits(data.codex.maxCards, data.codex.dailyRequests)}</p>
+                <p class="t-small" data-testid="worker-codex-use">
+                  {t.workerCodexUse(data.codex.usedToday, data.codex.dailyRequests === undefined ? undefined : Math.max(0, data.codex.dailyRequests - data.codex.usedToday))}
+                </p>
                 <p class="t-small" data-testid="worker-codex-unavailable">
                   {t.workerCodexUnavailable}
                 </p>

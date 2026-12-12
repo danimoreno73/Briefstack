@@ -1,7 +1,7 @@
 import { readdir, readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { addRequests, freeWorkersOn, providerKey, requestsToday, setFreeWorkers, switchFile, usageFile, utcDay, workersDir } from '../../src/workers/store.js';
+import { addRequests, freeWorkersOn, providerKey, providerRequestCounter, requestsToday, setFreeWorkers, switchFile, usageFile, utcDay, workersDir } from '../../src/workers/store.js';
 import { tempDir } from '../helpers.js';
 
 // Phase 13, M1: free workers' daily counters and the per-project switch, in
@@ -67,6 +67,36 @@ describe('daily counters', () => {
     const now = at('2026-12-12T10:00:00Z');
     for (const bad of [0, -2, 1.5, Number.NaN]) expect(await addRequests(home, providerKey('openrouter'), bad, now)).toBe(0);
     expect((await requestsToday(home, now)).size).toBe(0);
+  });
+
+  // Review of M1, minor 1: only a missing file or one that is not JSON reads as no counts.
+  it('a file it cannot read is never written over: the count fails and nothing is lost', async () => {
+    await mkdir(usageFile(home), { recursive: true });
+    await expect(addRequests(home, providerKey('openrouter'), 1, at('2026-12-12T10:00:00Z'))).rejects.toThrow();
+    expect((await readdir(usageFile(home))).length).toBe(0);
+    expect((await readdir(workersDir(home))).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+  });
+
+  // Review of M1, minor 2: the day is read when the write runs, behind the ones queued before it.
+  it('a count queued before midnight and written after it goes to the new day', async () => {
+    let clock = at('2026-12-12T23:59:59Z');
+    const first = addRequests(home, providerKey('openrouter'), 5, () => clock);
+    const second = addRequests(home, providerKey('openrouter'), 1, () => clock);
+    clock = at('2026-12-13T00:00:01Z');
+    await Promise.all([first, second]);
+    expect((await requestsToday(home, clock)).get(providerKey('openrouter'))).toBe(6);
+  });
+
+  // Review of M1, minor 5: what `briefstack web` gives builds writes the provider's counter in the home.
+  it('the builds\' counter adds a provider round\'s requests to usage.json, and drops a count it cannot write', async () => {
+    const now = at('2026-12-12T10:00:00Z');
+    const count = providerRequestCounter(home, () => now);
+    await count('openrouter', 3);
+    await count('openrouter', 2);
+    expect(JSON.parse(await readFile(usageFile(home), 'utf8'))).toEqual({ v: 1, workers: { 'provider:openrouter': { day: '2026-12-12', requests: 5 } } });
+    const elsewhere = path.join(home, 'blocked');
+    await mkdir(path.join(elsewhere, 'workers', 'usage.json'), { recursive: true });
+    await expect(providerRequestCounter(elsewhere, () => now)('openrouter', 1)).resolves.toBeUndefined();
   });
 });
 

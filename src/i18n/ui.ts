@@ -700,13 +700,15 @@ export const uiMessages = defineCatalogue({
     workerCodexState: (enabled: boolean) => (enabled ? 'On in config.json ("codexWorker")' : 'Off (set "codexWorker" in config.json by hand to turn it on)'),
     workerCodexLimits: (maxCards: number, daily: number | undefined) =>
       `At most ${maxCards} card${maxCards === 1 ? '' : 's'} at once · ${daily === undefined ? 'no daily cap of briefstack\'s own: its own limits apply' : `${daily} requests a day`}`,
+    workerCodexUse: (used: number, left: number | undefined) => `Used today: ${used}${left === undefined ? '' : ` · left: ${left}`}`,
     workerCodexUnavailable: 'Not available yet: Codex runs a build\'s cards only after milestone M3, once its check in the server\'s container is done.',
     freeWorkersTitle: 'Free workers for this project',
-    freeWorkersOff: 'Off: every card of this project\'s builds runs on Claude, and no code goes to a third party.',
+    freeWorkersOff:
+      'Off: no card of this project\'s builds is given to a free worker. Only a reserve provider you choose at a build\'s start, for the usage threshold, can still take its cards then.',
     freeWorkersOn: 'On: simple cards of this project\'s builds may run on a free worker.',
     freeWorkersSwitch: 'Let free workers take simple cards',
     freeWorkersWhere:
-      'With it on, a card given to a free worker sends that card\'s code, prompts and command output to that worker\'s provider (OpenRouter, or ChatGPT for Codex). Check their training settings first: OpenRouter\'s privacy settings for free models, and ChatGPT\'s data controls for Codex. Cards in sensitive areas always stay on Claude.',
+      'With it on, a card given to a free worker sends that card\'s code, prompts and command output to that worker\'s provider (OpenRouter, or ChatGPT for Codex). Check their training settings first: OpenRouter\'s privacy settings for free models, and ChatGPT\'s data controls for Codex. Each build\'s start page then shows which worker each card gets.',
     buildPausing: 'Pausing once the cards at work end…',
     buildInterrupted: 'briefstack stopped while this build ran. Nothing resumes by itself: press Resume to go on.',
     buildPause: 'Pause',
@@ -2172,13 +2174,15 @@ export const uiMessages = defineCatalogue({
     workerCodexState: (enabled: boolean) => (enabled ? 'Encendido en config.json ("codexWorker")' : 'Apagado (escribe "codexWorker" a mano en config.json para encenderlo)'),
     workerCodexLimits: (maxCards: number, daily: number | undefined) =>
       `Como mucho ${maxCards} tarjeta${maxCards === 1 ? '' : 's'} a la vez · ${daily === undefined ? 'sin tope diario propio de briefstack: valen sus propios límites' : `${daily} peticiones al día`}`,
+    workerCodexUse: (used: number, left: number | undefined) => `Usadas hoy: ${used}${left === undefined ? '' : ` · quedan: ${left}`}`,
     workerCodexUnavailable: 'Aún no disponible: Codex ejecuta tarjetas de un build solo a partir del hito M3, cuando esté hecha su comprobación en el contenedor del servidor.',
     freeWorkersTitle: 'Trabajadores gratuitos en este proyecto',
-    freeWorkersOff: 'Apagado: todas las tarjetas de los builds de este proyecto van a Claude y ningún código sale hacia terceros.',
+    freeWorkersOff:
+      'Apagado: ninguna tarjeta de los builds de este proyecto va a un trabajador gratuito. Solo un proveedor de reserva que elijas al arrancar un build, para el umbral de uso, puede llevarse entonces sus tarjetas.',
     freeWorkersOn: 'Encendido: las tarjetas sencillas de los builds de este proyecto pueden ir a un trabajador gratuito.',
     freeWorkersSwitch: 'Dejar que los trabajadores gratuitos hagan tarjetas sencillas',
     freeWorkersWhere:
-      'Encendido, una tarjeta que va a un trabajador gratuito envía su código, sus instrucciones y la salida de sus comandos al proveedor de ese trabajador (OpenRouter, o ChatGPT en el caso de Codex). Revisa antes sus ajustes de entrenamiento: los de privacidad de OpenRouter para los modelos gratuitos y los controles de datos de ChatGPT para Codex. Las tarjetas de zonas sensibles se quedan siempre en Claude.',
+      'Encendido, una tarjeta que va a un trabajador gratuito envía su código, sus instrucciones y la salida de sus comandos al proveedor de ese trabajador (OpenRouter, o ChatGPT en el caso de Codex). Revisa antes sus ajustes de entrenamiento: los de privacidad de OpenRouter para los modelos gratuitos y los controles de datos de ChatGPT para Codex. La página de inicio de cada build muestra después qué trabajador lleva cada tarjeta.',
     buildPausing: 'Pausando cuando terminen las tarjetas en marcha…',
     buildInterrupted: 'briefstack se paró mientras este build trabajaba. Nada se reanuda solo: pulsa Reanudar para seguir.',
     buildPause: 'Pausar',

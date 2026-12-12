@@ -9747,3 +9747,23 @@ Step 46, M1 (free workers' settings, counters and the per-project switch):
   page shows it again in M2.
 - **Settings' "Free workers" card is always shown**, also with no provider:
   it says Codex's setting and that Codex is not available before M3.
+- **After M1's review (step 46):**
+  - **The switch off does not turn off phase 12's reserve.** The brief's
+    §2.9 says a project the user does not mark sends no code to a third
+    party, but a reserve is chosen by the user at each build's start, with
+    its own warning that the provider receives the code; turning it off with
+    a switch that is off by default would change what 1.4.x users rely on.
+    The conservative fix is the text: the switch's "off" says that no card
+    goes to a free worker and that only a reserve chosen at a build's start
+    can still take its cards at the threshold. A question for the user if
+    the switch should also gate the reserve.
+  - **The counters file is written over only when missing or not JSON.**
+    Another read error (still busy after the retries) fails the count, so
+    one worker's count can never write over the others'. The day is read
+    when the write runs, and a failed write leaves no temp file.
+  - **"Lower bound" is the design's aim, not a guarantee**: an assistant
+    message Claude Code makes up without a request (a local error) would
+    count once too. The real check of M6 compares the count with
+    OpenRouter's own.
+  - `GET /api/providers` and the providers card still show each key file's
+    path (phase 12's design, not a key); `/api/workers` does not.
