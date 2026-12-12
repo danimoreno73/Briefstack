@@ -1,5 +1,7 @@
 /** Shapes of the server's JSON answers that the UI reads (docs/api.md). */
 
+import type { SensitiveKindUi } from '../i18n/ui.js';
+
 export interface ProjectStatus {
   statusFormat?: number;
   slug?: string;
@@ -528,6 +530,10 @@ export interface BuildTaskUi extends QueueItemUi {
   redo?: { reason: 'conflict' | 'checksFailed'; previousTask: string };
   /** The reserve provider its current attempt runs on (phase 12); absent: Claude. */
   provider?: string;
+  /** The worker approved at the start (phase 13); absent: Claude. */
+  worker?: CardWorkerUi;
+  /** Why the fixed rule keeps it on Claude (phase 13). */
+  sensitive?: SensitiveKindUi;
   /** Its last join (phase 11). */
   join?: { outcome: 'applied' | 'conflict' | 'checksFailed'; merged: boolean; files?: string[]; checks?: { command: string; exitCode: number | null; timedOut: boolean }[] };
   /** What the server adds from the task itself (M5): its state, checks and Codex calls (tokens as Codex counts them). */
@@ -554,7 +560,7 @@ export interface BuildViewUi {
   baseCommit?: string;
   plan?: { tasks: QueueItemUi[]; commands: string[]; checks: string[] };
   tasks: BuildTaskUi[];
-  settings?: { limit: number; commands: string[]; checks: string[]; fixRounds: number; maxRounds: number; thresholds: { fiveHour: number; week: number }; slots?: number; reserve?: string };
+  settings?: { limit: number; commands: string[]; checks: string[]; fixRounds: number; maxRounds: number; thresholds: { fiveHour: number; week: number }; slots?: number; reserve?: string; freeWorkers?: true };
   roundsRun: number;
   pause?: { reason: string; at: string; until?: string; fiveHour?: number | null; sevenDay?: number | null; reserveMissing?: string };
   startedAt?: string;
@@ -597,6 +603,16 @@ export interface ProviderUi {
   keyFile: string;
   note?: string;
   check?: ProviderCheckUi;
+}
+
+/** Who runs a card (phase 13): Claude, a reserve provider, or Codex (not before M3). */
+export type CardWorkerUi = { kind: 'claude' } | { kind: 'provider'; name: string } | { kind: 'codex' };
+
+/** `POST /api/builds/:id/routing` (phase 13): the start page's proposal for the cards it holds. */
+export interface RoutingUi {
+  freeWorkers: boolean;
+  cards: { sensitive?: SensitiveKindUi; worker: CardWorkerUi }[];
+  providers: { name: string; model: string; maxCards: number; dailyRequests: number; left: number }[];
 }
 
 /** `GET /api/workers` (phase 13): each free worker's limits and use today, no key. */

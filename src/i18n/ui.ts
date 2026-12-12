@@ -23,7 +23,28 @@ export interface TaskErrorFacts {
  * `undefined` when the item is not one the page knows.
  */
 export interface StartIssueFacts {
-  key: 'emptyQueue' | 'tooManyTasks' | 'taskInvalid' | 'laterDependency' | 'areaInvalid' | 'sizeInvalid' | 'limit' | 'listTooLong' | 'listLine' | 'listDuplicate' | 'fixRounds' | 'slots' | 'threshold' | 'noChecks';
+  key:
+    | 'emptyQueue'
+    | 'tooManyTasks'
+    | 'taskInvalid'
+    | 'laterDependency'
+    | 'areaInvalid'
+    | 'sizeInvalid'
+    | 'limit'
+    | 'listTooLong'
+    | 'listLine'
+    | 'listDuplicate'
+    | 'fixRounds'
+    | 'slots'
+    | 'threshold'
+    | 'noChecks'
+    | 'workersCount'
+    | 'workerSensitive'
+    | 'workerOff'
+    | 'workerUnavailable'
+    | 'workerUnknown';
+  /** Why a card is sensitive (phase 13). */
+  sensitive: SensitiveKindUi | undefined;
   /** A card's area problem (phase 11). */
   area: 'empty' | 'long' | 'absolute' | 'parent' | 'chars' | 'count' | undefined;
   n: number;
@@ -35,8 +56,55 @@ export interface StartIssueFacts {
   threshold: 'fiveHour' | 'week' | undefined;
 }
 
+/** Why the fixed rule keeps a card on Claude (phase 13; `SENSITIVE_KINDS` in src/builds/sensitive.ts). */
+export type SensitiveKindUi = 'wholeProject' | 'guard' | 'signIn' | 'secrets' | 'ci' | 'dependencies' | 'realScripts' | 'unlisted';
+
+const SENSITIVE_TEXT: Readonly<Record<'en' | 'es', Readonly<Record<SensitiveKindUi, string>>>> = {
+  en: {
+    wholeProject: 'the whole project',
+    guard: 'agent settings, hooks, the guard or permissions',
+    signIn: 'sign-in, sessions or tokens',
+    secrets: 'secrets or keys',
+    ci: 'continuous integration',
+    dependencies: 'dependencies and lockfiles',
+    realScripts: 'real checks (scripts/real)',
+    unlisted: 'the project’s files could not be listed',
+  },
+  es: {
+    wholeProject: 'todo el proyecto',
+    guard: 'ajustes de agentes, hooks, el guard o permisos',
+    signIn: 'inicio de sesión, sesiones o tokens',
+    secrets: 'secretos o claves',
+    ci: 'integración continua',
+    dependencies: 'dependencias y lockfiles',
+    realScripts: 'comprobaciones reales (scripts/real)',
+    unlisted: 'no se pudieron listar los ficheros del proyecto',
+  },
+};
+
 const START_ISSUE_AREA = new Set(['empty', 'long', 'absolute', 'parent', 'chars', 'count']);
-const START_ISSUE_KEYS = new Set(['emptyQueue', 'tooManyTasks', 'taskInvalid', 'laterDependency', 'areaInvalid', 'sizeInvalid', 'limit', 'listTooLong', 'listLine', 'listDuplicate', 'fixRounds', 'slots', 'threshold', 'noChecks']);
+const START_ISSUE_SENSITIVE = new Set(Object.keys(SENSITIVE_TEXT.en));
+const START_ISSUE_KEYS = new Set([
+  'emptyQueue',
+  'tooManyTasks',
+  'taskInvalid',
+  'laterDependency',
+  'areaInvalid',
+  'sizeInvalid',
+  'limit',
+  'listTooLong',
+  'listLine',
+  'listDuplicate',
+  'fixRounds',
+  'slots',
+  'threshold',
+  'noChecks',
+  'workersCount',
+  'workerSensitive',
+  'workerOff',
+  'workerUnavailable',
+  'workerUnknown',
+]);
 const START_ISSUE_FIELDS = new Set(['title', 'instruction', 'doneWhen', 'dependsOn', 'area', 'size', 'kind']);
 const START_ISSUE_PROBLEMS = new Set(['empty', 'spaces', 'lines', 'long', 'secret', 'invisible', 'compound', 'wildcard', 'chars', 'quote']);
 
@@ -56,6 +124,7 @@ export function startIssueFacts(value: unknown): StartIssueFacts | undefined {
     problem: item.key !== 'areaInvalid' && typeof item.problem === 'string' && START_ISSUE_PROBLEMS.has(item.problem) ? (item.problem as StartIssueFacts['problem']) : undefined,
     area: item.key === 'areaInvalid' && typeof item.problem === 'string' && START_ISSUE_AREA.has(item.problem) ? (item.problem as StartIssueFacts['area']) : undefined,
     threshold: item.name === 'fiveHour' || item.name === 'week' ? item.name : undefined,
+    sensitive: typeof item.sensitive === 'string' && START_ISSUE_SENSITIVE.has(item.sensitive) ? (item.sensitive as SensitiveKindUi) : undefined,
   };
 }
 
@@ -527,6 +596,7 @@ export const uiMessages = defineCatalogue({
         roundsCap: 'the build reached its limit of rounds',
         conflict: 'it collided with other cards when joined, and was not redone again',
         joinChecksFailed: 'its checks failed together with other cards’ changes, and it was not redone again',
+        workerMissing: 'its free worker is no longer in config.json',
       })[reason] ?? reason,
     buildSkippedFor: (n: number) => `depends on task ${n}`,
     // The board (phase 11).
@@ -640,8 +710,19 @@ export const uiMessages = defineCatalogue({
           return `the ${i.threshold === 'week' ? 'weekly' : '5-hour'} usage threshold must be from 1 to 100`;
         case 'noChecks':
           return 'there are no checks: confirm that tasks are applied without them';
+        case 'workersCount':
+          return 'each task needs one worker';
+        case 'workerSensitive':
+          return `task ${i.n} is in a sensitive area${i.sensitive === undefined ? '' : ` (${SENSITIVE_TEXT.en[i.sensitive]})`}, so it runs on Claude`;
+        case 'workerOff':
+          return `task ${i.n} is on a free worker, but free workers are off for this project`;
+        case 'workerUnavailable':
+          return `task ${i.n} is on Codex, which is not available as a worker yet`;
+        case 'workerUnknown':
+          return `task ${i.n} is on a provider that config.json no longer has`;
       }
     },
+    buildSensitive: (kind: SensitiveKindUi): string => SENSITIVE_TEXT.en[kind],
     buildChecksLabel: 'Checks after each round (one per line)',
     buildChecksHint: 'They run after each round, before you see the change. A task is applied to the build’s branch after a round where they all pass and no command was denied; a denial in an earlier round stays shown.',
     buildFixRoundsLabel: 'Fix rounds when a check fails',
@@ -688,6 +769,23 @@ export const uiMessages = defineCatalogue({
       ({ present: 'Key file: present', missing: 'Key file: missing', empty: 'Key file: empty', tooLarge: 'Key file: too large to hold a key (over 4 KiB)' })[state],
     providerEndpoint: (reachable: boolean, status: number | undefined) => (reachable ? `Endpoint: answers${status === undefined ? '' : ` (HTTP ${status})`}` : 'Endpoint: no answer'),
     providerKeyNotChecked: 'Key: not checked (no call without cost is documented, so the key is never sent by the check)',
+    buildWorkersTitle: 'Workers',
+    buildWorkersIntro:
+      'A simple card goes to a free worker with requests left for it; the others run on Claude. A card in a sensitive area always runs on Claude. You can change any other card before starting; nothing is asked once the build runs.',
+    buildWorkersOff: 'Free workers are off for this project, so every card runs on Claude. Turn them on above to give simple cards to a free worker.',
+    buildWorkersNone: 'config.json has no reserve provider, so every card runs on Claude.',
+    buildWorkersBudget:
+      'A free worker\'s daily budget is not enforced while the build runs yet: it could run out of requests without its card moving to Claude (milestone M4).',
+    buildWorkerLabel: 'Worker',
+    buildWorkerClaude: 'Claude',
+    buildWorkerProvider: (name: string, left: number) => `${name}, free worker (${left} requests left today)`,
+    buildWorkerCodex: 'Codex (not available until milestone M3)',
+    buildWorkerSensitive: (reason: string) => `Stays on Claude: a sensitive area (${reason}).`,
+    buildWorkerSimple: 'Planner: simple',
+    buildWorkerNormal: 'Planner: normal',
+    buildCardWorker: (name: string) => `Worker: ${name}`,
+    buildCardRanOn: (name: string) => `ran on ${name}`,
+    buildCardSensitive: (reason: string) => `Sensitive (${reason}): on Claude`,
     workersTitle: 'Free workers',
     workersIntro:
       'Workers a build may give simple cards to besides Claude: each reserve provider of config.json, and Codex. Their limits are written in config.json by hand, not here; raising a daily budget is a config.json change.',
@@ -704,7 +802,7 @@ export const uiMessages = defineCatalogue({
     workerCodexUnavailable: 'Not available yet: Codex runs a build\'s cards only after milestone M3, once its check in the server\'s container is done.',
     freeWorkersTitle: 'Free workers for this project',
     freeWorkersOff:
-      'Off: no card of this project\'s builds is given to a free worker. Only a reserve provider you choose at a build\'s start, for the usage threshold, can still take its cards then.',
+      'Off: no card of this project\'s builds is given to a free worker. Only a reserve provider you choose at a build\'s start, for the usage threshold, can still take its cards then, never one in a sensitive area.',
     freeWorkersOn: 'On: simple cards of this project\'s builds may run on a free worker.',
     freeWorkersSwitch: 'Let free workers take simple cards',
     freeWorkersWhere:
@@ -2001,6 +2099,7 @@ export const uiMessages = defineCatalogue({
         roundsCap: 'el build llegó a su tope de rondas',
         conflict: 'chocó con otras tarjetas al unirla y no se volvió a rehacer',
         joinChecksFailed: 'sus comprobaciones fallaron junto a los cambios de otras tarjetas y no se volvió a rehacer',
+        workerMissing: 'su trabajador gratuito ya no está en config.json',
       })[reason] ?? reason,
     buildSkippedFor: (n: number) => `depende de la tarea ${n}`,
     // El tablero (fase 11).
@@ -2114,8 +2213,19 @@ export const uiMessages = defineCatalogue({
           return `el umbral de uso ${i.threshold === 'week' ? 'semanal' : 'de 5 horas'} debe ir de 1 a 100`;
         case 'noChecks':
           return 'no hay comprobaciones: confirma que las tareas se aplican sin ellas';
+        case 'workersCount':
+          return 'cada tarea necesita un trabajador';
+        case 'workerSensitive':
+          return `la tarea ${i.n} está en una zona sensible${i.sensitive === undefined ? '' : ` (${SENSITIVE_TEXT.es[i.sensitive]})`}, así que va a Claude`;
+        case 'workerOff':
+          return `la tarea ${i.n} está en un trabajador gratuito, pero los trabajadores gratuitos están apagados en este proyecto`;
+        case 'workerUnavailable':
+          return `la tarea ${i.n} está en Codex, que aún no está disponible como trabajador`;
+        case 'workerUnknown':
+          return `la tarea ${i.n} está en un proveedor que config.json ya no tiene`;
       }
     },
+    buildSensitive: (kind: SensitiveKindUi): string => SENSITIVE_TEXT.es[kind],
     buildChecksLabel: 'Comprobaciones tras cada ronda (una por línea)',
     buildChecksHint: 'Se ejecutan tras cada ronda, antes de que veas el cambio. Una tarea se aplica a la rama del build tras una ronda en la que pasan todas y no se denegó ningún comando; una denegación de una ronda anterior sigue a la vista.',
     buildFixRoundsLabel: 'Rondas de arreglo si falla una comprobación',
@@ -2162,6 +2272,23 @@ export const uiMessages = defineCatalogue({
       ({ present: 'Fichero de la clave: presente', missing: 'Fichero de la clave: no está', empty: 'Fichero de la clave: vacío', tooLarge: 'Fichero de la clave: demasiado grande para ser una clave (más de 4 KiB)' })[state],
     providerEndpoint: (reachable: boolean, status: number | undefined) => (reachable ? `Endpoint: responde${status === undefined ? '' : ` (HTTP ${status})`}` : 'Endpoint: sin respuesta'),
     providerKeyNotChecked: 'Clave: sin comprobar (no hay ninguna llamada sin coste documentada, así que la comprobación nunca envía la clave)',
+    buildWorkersTitle: 'Trabajadores',
+    buildWorkersIntro:
+      'Una tarjeta sencilla va a un trabajador gratuito al que le queden peticiones para ella; las demás van a Claude. Una tarjeta de una zona sensible va siempre a Claude. Puedes cambiar cualquier otra antes de empezar; una vez en marcha no se pregunta nada.',
+    buildWorkersOff: 'Los trabajadores gratuitos están apagados en este proyecto, así que todas las tarjetas van a Claude. Enciéndelos arriba para dar las tarjetas sencillas a un trabajador gratuito.',
+    buildWorkersNone: 'config.json no tiene ningún proveedor de reserva, así que todas las tarjetas van a Claude.',
+    buildWorkersBudget:
+      'El presupuesto diario de un trabajador gratuito aún no se aplica mientras el build trabaja: podría quedarse sin peticiones sin que su tarjeta pase a Claude (hito M4).',
+    buildWorkerLabel: 'Trabajador',
+    buildWorkerClaude: 'Claude',
+    buildWorkerProvider: (name: string, left: number) => `${name}, trabajador gratuito (le quedan ${left} peticiones hoy)`,
+    buildWorkerCodex: 'Codex (no disponible hasta el hito M3)',
+    buildWorkerSensitive: (reason: string) => `Se queda en Claude: zona sensible (${reason}).`,
+    buildWorkerSimple: 'Planificador: sencilla',
+    buildWorkerNormal: 'Planificador: normal',
+    buildCardWorker: (name: string) => `Trabajador: ${name}`,
+    buildCardRanOn: (name: string) => `ejecutada en ${name}`,
+    buildCardSensitive: (reason: string) => `Sensible (${reason}): en Claude`,
     workersTitle: 'Trabajadores gratuitos',
     workersIntro:
       'Trabajadores a los que un build puede dar tarjetas sencillas además de Claude: cada proveedor de reserva de config.json, y Codex. Sus límites se escriben a mano en config.json, no aquí; subir un presupuesto diario es un cambio en config.json.',
@@ -2178,7 +2305,7 @@ export const uiMessages = defineCatalogue({
     workerCodexUnavailable: 'Aún no disponible: Codex ejecuta tarjetas de un build solo a partir del hito M3, cuando esté hecha su comprobación en el contenedor del servidor.',
     freeWorkersTitle: 'Trabajadores gratuitos en este proyecto',
     freeWorkersOff:
-      'Apagado: ninguna tarjeta de los builds de este proyecto va a un trabajador gratuito. Solo un proveedor de reserva que elijas al arrancar un build, para el umbral de uso, puede llevarse entonces sus tarjetas.',
+      'Apagado: ninguna tarjeta de los builds de este proyecto va a un trabajador gratuito. Solo un proveedor de reserva que elijas al arrancar un build, para el umbral de uso, puede llevarse entonces sus tarjetas, nunca una de una zona sensible.',
     freeWorkersOn: 'Encendido: las tarjetas sencillas de los builds de este proyecto pueden ir a un trabajador gratuito.',
     freeWorkersSwitch: 'Dejar que los trabajadores gratuitos hagan tarjetas sencillas',
     freeWorkersWhere:

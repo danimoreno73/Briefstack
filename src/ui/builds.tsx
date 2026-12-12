@@ -10,7 +10,7 @@ import { useApp, useDocumentTitle, useLoad, useSend } from './hooks.js';
 import { ConfirmModal, ErrorNote, LoadState, Note, UsageWarningModal, usageWarningIn } from './kit.js';
 import { routeHash } from './route.js';
 import { FreeWorkersSwitch } from './workers.js';
-import type { ProviderUi } from './types.js';
+import type { CardWorkerUi, ProviderUi, RoutingUi } from './types.js';
 import type { BuildTaskUi, BuildViewUi, ProjectBuildsUi, QueueItemUi, TaskProposalUi, UsageWarningView } from './types.js';
 
 /**
@@ -149,6 +149,69 @@ interface Draft extends Omit<QueueItemUi, 'dependsOn' | 'area' | 'size'> {
   size: 'S' | 'M' | 'L' | '';
   /** The planner's mark (phase 13), sent back as it came; a card added here has none (it reads normal). */
   kind?: 'simple' | 'normal';
+  /** The worker the user chose here (phase 13), as `workerKey` writes it; absent: the server's proposal. */
+  worker?: string;
+}
+
+/** A card's worker as the board names it (phase 13): Claude when it has none. */
+const workerName = (worker: CardWorkerUi | undefined, claude: string): string => (worker === undefined || worker.kind === 'claude' ? claude : worker.kind === 'codex' ? 'Codex' : worker.name);
+
+/**
+ * Where a started card's current attempt ran, when it is not the worker
+ * approved at the start (review of M2, I3): the reserve at the threshold, or
+ * Claude when the project's switch went off. `undefined` for a card that has
+ * not started, or that ran where it was approved.
+ */
+function ranElsewhere(task: BuildTaskUi, claude: string): string | undefined {
+  if (task.state === 'queued' || (task.taskId === undefined && task.provider === undefined)) return undefined;
+  const ran = task.provider ?? claude;
+  return ran === workerName(task.worker, claude) ? undefined : ran;
+}
+
+/** A worker as the start page's select holds it (phase 13): `claude`, `codex` or `provider:<name>`. */
+const workerKey = (worker: CardWorkerUi): string => (worker.kind === 'provider' ? `provider:${worker.name}` : worker.kind);
+const workerOfKey = (key: string): CardWorkerUi => (key.startsWith('provider:') ? { kind: 'provider', name: key.slice('provider:'.length) } : key === 'codex' ? { kind: 'codex' } : { kind: 'claude' });
+
+/**
+ * A card's worker on the start page (phase 13, M2): Claude for a card the
+ * fixed rule keeps there (with the reason) or with free workers off;
+ * otherwise what the user chose, or the server's proposal.
+ */
+function effectiveWorker(routing: RoutingUi | undefined, index: number, chosen: string | undefined): CardWorkerUi {
+  const card = routing?.cards[index];
+  if (routing === undefined || card === undefined || card.sensitive !== undefined || !routing.freeWorkers) return { kind: 'claude' };
+  return chosen === undefined ? card.worker : workerOfKey(chosen);
+}
+
+/** The worker field of one card on the start page (phase 13, M2). */
+function CardWorkerField({ routing, index, value, onChange }: { routing: RoutingUi | undefined; index: number; value: CardWorkerUi; onChange(key: string): void }) {
+  const { t } = useApp();
+  const card = routing?.cards[index];
+  if (routing === undefined || card === undefined) return null;
+  const fixed = card.sensitive !== undefined || !routing.freeWorkers;
+  return (
+    <div class="stack-1" data-testid="build-item-worker-field">
+      <label class="label">
+        {t.buildWorkerLabel}
+        <select class="input" value={workerKey(value)} disabled={fixed} onChange={(event) => onChange((event.target as HTMLSelectElement).value)} data-testid="build-item-worker">
+          <option value="claude">{t.buildWorkerClaude}</option>
+          {routing.providers.map((provider) => (
+            <option key={provider.name} value={`provider:${provider.name}`}>
+              {t.buildWorkerProvider(provider.name, provider.left)}
+            </option>
+          ))}
+          <option value="codex" disabled>
+            {t.buildWorkerCodex}
+          </option>
+        </select>
+      </label>
+      {card.sensitive !== undefined && (
+        <p class="t-small" data-testid="build-item-sensitive">
+          {t.buildWorkerSensitive(t.buildSensitive(card.sensitive))}
+        </p>
+      )}
+    </div>
+  );
 }
 
 /** What the start page offers for the slots (phase 11; the API's default without a value is one). */
@@ -178,6 +241,35 @@ function StartForm({ build, onStarted, defaults, slotsCap }: { build: BuildViewU
   const reserveProvider = (providers.data?.providers ?? []).find((provider) => provider.name === reserve);
   const [confirm, setConfirm] = useState(false);
   const action = useAction();
+  // Phase 13, M2: the server's routing of the cards as they are now (sensitive areas, the project's switch, the
+  // providers' room), read again when an area or a mark changes, or the switch.
+  const [routing, setRouting] = useState<RoutingUi | undefined>(undefined);
+  const [routingError, setRoutingError] = useState<unknown>(undefined);
+  const [switchTick, setSwitchTick] = useState(0);
+  const routingCards = items.map((item) => {
+    const area = areaPaths(item.area);
+    // The title and instruction let the server find the area the planner gave the same card (review of M2, I1).
+    return { ...(area.length === 0 ? {} : { area }), ...(item.kind === undefined ? {} : { kind: item.kind }), title: item.title.slice(0, 200), instruction: item.instruction.slice(0, 5000) };
+  });
+  const routingKey = JSON.stringify(routingCards);
+  useEffect(() => {
+    let live = true;
+    const timer = setTimeout(() => {
+      send<RoutingUi>('POST', `/api/builds/${encodeURIComponent(build.id)}/routing`, { tasks: JSON.parse(routingKey) as unknown })
+        .then((answer) => {
+          if (!live) return;
+          setRouting(answer);
+          setRoutingError(undefined);
+        })
+        .catch((failure: unknown) => {
+          if (live) setRoutingError(failure);
+        });
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [routingKey, switchTick, build.id, send]);
 
   const position = (key: number): number => items.findIndex((item) => item.key === key) + 1;
   const update = (key: number, change: Partial<Draft>) => setItems((current) => current.map((item) => (item.key === key ? { ...item, ...change } : item)));
@@ -239,6 +331,8 @@ function StartForm({ build, onStarted, defaults, slotsCap }: { build: BuildViewU
           thresholds: { fiveHour: Number(fiveHour), week: Number(week) },
           slots: Number(slots),
           ...(reserveProvider === undefined ? {} : { reserve: reserveProvider.name }),
+          // Each card's worker (phase 13); without the server's routing, none: every card on Claude.
+          ...(routing === undefined ? {} : { workers: items.map((item, i) => effectiveWorker(routing, i, item.worker)) }),
           confirm: true,
           ...(noChecks && noChecksConfirmed ? { noChecks: true } : {}),
         }),
@@ -251,6 +345,30 @@ function StartForm({ build, onStarted, defaults, slotsCap }: { build: BuildViewU
         {t.buildStartTitle}
       </h2>
       <p class="sub">{t.buildStartIntro}</p>
+      {/* Phase 13, M2: who runs each card. */}
+      <section class="stack-1" aria-labelledby="build-workers-title" data-testid="build-workers">
+        <h3 class="t-3" id="build-workers-title">
+          {t.buildWorkersTitle}
+        </h3>
+        <p class="t-small">{t.buildWorkersIntro}</p>
+        <FreeWorkersSwitch slug={build.project} onChange={() => setSwitchTick((tick) => tick + 1)} />
+        {routing !== undefined && !routing.freeWorkers && (
+          <Note tone="plain" testId="build-workers-off">
+            {t.buildWorkersOff}
+          </Note>
+        )}
+        {routing !== undefined && routing.freeWorkers && routing.providers.length === 0 && (
+          <Note tone="plain" testId="build-workers-none">
+            {t.buildWorkersNone}
+          </Note>
+        )}
+        {routing !== undefined && routing.freeWorkers && routing.providers.length > 0 && (
+          <p class="t-small muted" data-testid="build-workers-budget">
+            {t.buildWorkersBudget}
+          </p>
+        )}
+        {routingError !== undefined && <ErrorNote error={routingError} />}
+      </section>
       <h3 class="t-3">{t.buildQueueTitle}</h3>
       <ol class="stack-2" data-testid="build-queue">
         {items.map((item, i) => {
@@ -313,6 +431,12 @@ function StartForm({ build, onStarted, defaults, slotsCap }: { build: BuildViewU
                 ))}
               </select>
             </label>
+            {item.kind !== undefined && (
+              <p class="t-small muted" data-testid="build-item-kind">
+                {item.kind === 'simple' ? t.buildWorkerSimple : t.buildWorkerNormal}
+              </p>
+            )}
+            <CardWorkerField routing={routing} index={i} value={effectiveWorker(routing, i, item.worker)} onChange={(key) => update(item.key, { worker: key })} />
             <div class="btn-row">
               <button
                 type="button"
@@ -496,7 +620,15 @@ function Progress({ build }: { build: BuildViewUi }) {
             {build.tasks.map((task) => (
               <tr key={task.n} role="row" data-testid="build-task-row">
                 <td role="cell" class="td-mono td-stack-head">{task.n}</td>
-                <td role="cell" class="td-stack-head">{task.title}</td>
+                <td role="cell" class="td-stack-head">
+                  {task.title}
+                  {/* Phase 13, M2: the worker approved at the start. */}
+                  <span class="t-small muted" data-testid="build-task-worker">
+                    {' '}
+                    · {t.buildCardWorker(workerName(task.worker, t.buildWorkerClaude))}
+                    {ranElsewhere(task, t.buildWorkerClaude) !== undefined && ` · ${t.buildCardRanOn(ranElsewhere(task, t.buildWorkerClaude) ?? '')}`}
+                  </span>
+                </td>
                 <td role="cell" data-label={t.buildColState} data-testid="build-task-state">{t.buildTaskState(task.state)}</td>
                 <td role="cell" class="td-mono" data-label={t.buildColRounds}>{task.rounds}</td>
                 <td role="cell" class="t-small" data-label={t.buildColChecks} data-testid="build-task-checks">
@@ -606,6 +738,11 @@ function Board({ build }: { build: BuildViewUi }) {
                       {t.buildCardRounds(task.rounds)}
                       {task.task?.claudeTokens === undefined ? '' : ` · ${formatCount(task.task.claudeTokens.noCache, lang)} ${t.buildCardTokens}`}
                       {task.task?.checks === undefined || task.task.checks.length === 0 ? '' : ` · ${t.buildChecksPassed(task.task.checks.filter((check) => check.exitCode === 0 && !check.timedOut).length, task.task.checks.length)}`}
+                    </p>
+                    {/* Phase 13, M2: who runs it, as approved at the start; a sensitive card says why it is on Claude. */}
+                    <p class="t-small" data-testid="build-card-worker">
+                      {task.sensitive !== undefined ? t.buildCardSensitive(t.buildSensitive(task.sensitive)) : t.buildCardWorker(workerName(task.worker, t.buildWorkerClaude))}
+                      {ranElsewhere(task, t.buildWorkerClaude) !== undefined && ` · ${t.buildCardRanOn(ranElsewhere(task, t.buildWorkerClaude) ?? '')}`}
                     </p>
                     {task.redo !== undefined && (
                       <p class="t-small" data-testid="build-card-redo">
