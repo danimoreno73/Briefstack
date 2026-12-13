@@ -107,9 +107,10 @@ describe('the planner\'s mark', () => {
   it('asks for areas as narrow as possible: files or the smallest folder, never the root nor a whole src/', () => {
     for (const lang of ['en', 'es'] as const) {
       const prompt = plannerPrompt({ brief: 'x' }, lang, 'tag');
-      expect(prompt).toContain('Make every "area" as narrow as possible: the exact files the task changes or creates, or the smallest folder that holds them');
+      expect(prompt).toContain('Make every "area" as narrow as possible: the exact files the task changes or creates, its tests included, or the smallest folder that holds them');
       expect(prompt).toContain('Never the project\'s root (".") nor a whole top-level source folder such as "src/" or "lib/" when the task can name its files or a smaller folder');
-      expect(prompt).toContain('better split into narrower tasks');
+      // Its tests in the area: M5's filter holds a free worker's diff to it.
+      expect(prompt).toContain('"tests/report/summary.test.ts"');
       // Before the project's documents: an instruction, not data.
       expect(prompt.indexOf('as narrow as possible')).toBeLessThan(prompt.indexOf('=== tag docs/BRIEF.md ==='));
     }
