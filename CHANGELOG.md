@@ -69,9 +69,23 @@ Claude Code 2.1.286); the image's `npm ci` picks the new lockfile.
     Claude, and when only such cards could start the build pauses for the
     usage until its reset. Cards the planner gives an area (every build
     planned since phase 11) are routed as before.
-  - **Not yet:** a free worker's daily budget is not enforced while a build
-    runs, nor a 429 or a fall back to Claude (M4): a real build with free
-    workers could run out of requests on a card.
+  - A free worker's daily budget, its 429 and the fall back to Claude came
+    with M4 (below).
+- **Free workers' budgets and rate limits** (phase 13, M4):
+  - A card starts on its free worker only while the worker's requests left
+    today cover a whole card (20 assumed, then the measured mean of its
+    cards with a margin); otherwise it starts on Claude and says so
+    ("<worker> without requests left today for a whole card → Claude").
+  - A free worker's rounds ask Claude Code for one retry
+    (`CLAUDE_CODE_MAX_RETRIES=1`) and drop the server's retry settings.
+  - A 429 the retries do not get past: the first time the card waits a
+    minute and runs again on the worker from its base; the second time the
+    worker is exhausted until its limit resets (a time in the error, or else
+    the next UTC day, a documented guess) and Claude redoes the card from
+    scratch ("<worker> exhausted until … → Claude"). The exhaustion survives
+    a restart; Settings shows it, and the requests a card needs.
+  - Codex's limit message is read by a tested function only; Codex runs no
+    card before M3.
 - **One switch for a project's code** (the user's decision of 2026-12-13;
   **changed from 1.4.x**): a project's free-workers switch now also gates
   phase 12's reserve. With it off (the default) the start page offers no

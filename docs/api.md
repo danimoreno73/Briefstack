@@ -1182,8 +1182,23 @@ on Claude, and if the provider left `config.json` it waits with reason
 `workerMissing` (`detail`: its name) and no session. Over the threshold,
 phase 12's choice holds; with a reserve, a card for Claude goes to the
 reserve unless it is sensitive, which waits for Claude (the build pauses for
-the usage when only such cards could start). A free worker's daily budget is
-not yet enforced while the build runs (M4).
+the usage when only such cards could start).
+
+Phase 13, M4: a card starts on its free worker only while the worker's
+requests left today cover a whole card for it and for each card it runs now
+(`perCard`: 20 until the worker finished a card, then the mean of the cards
+it finished, × 1.25, rounded up), and never while the worker is exhausted;
+otherwise it starts on Claude and carries `moved: { "from", "reason":
+"budget" | "exhausted", "until"? }`. A free worker's round that ends on a
+429 (its text in the round's `rateLimited`, Claude Code's retries lowered
+to 1 there) is discarded: the first time the card waits a minute, queued,
+with `rateLimits: 1`, and runs again on the worker from the integration
+head; the second time the worker is exhausted until its reset (a time in
+the error, otherwise the next UTC midnight, kept in the home) and the card
+goes back to the queue for Claude, from scratch, with `moved` (`reason:
+"exhausted"`, `until`) and `rateLimits: 2`. Such rounds do not count
+against `maxRounds`. `freeRequests` is the requests its free worker used
+for the card.
 
 ### `POST /api/builds/:id/routing`
 
@@ -1193,10 +1208,11 @@ build.wrongState` otherwise). Body `{ "tasks": [{ "area"?, "kind"?, "title"?, "i
 the area the planner gave the same card, which counts for the sensitive-area
 rule too, so editing an area cannot take a planned card out of a sensitive
 area; nothing is saved).
-Answers `{ "freeWorkers": boolean, "cards": [{ "worker", "sensitive"? }], "providers": [{ "name", "model", "maxCards", "dailyRequests", "left" }] }`:
+Answers `{ "freeWorkers": boolean, "cards": [{ "worker", "sensitive"? }], "providers": [{ "name", "model", "maxCards", "dailyRequests", "left", "perCard", "exhaustedUntil"? }] }`:
 with the switch on, a `simple` card that is not sensitive goes to the
-provider with the most requests left for a whole card (20 assumed until M4
-measures the mean), the rest to Claude. No key or key file's path.
+provider with the most requests left for whole cards (`perCard` each, as
+M4 measures it; none for an exhausted provider, nor when the counters
+cannot be read), the rest to Claude. No key or key file's path.
 
 ### `POST /api/builds/:id/pause`, `/resume`, `/cancel`
 
@@ -1334,9 +1350,11 @@ a task also keeps its own `requests`. A project's switch is
 
 ### `GET /api/workers`
 
-`{ "day": "YYYY-MM-DD", "providers": [{ "kind": "provider", "name", "model", "maxCards", "dailyRequests", "usedToday", "left" }], "codex": { "kind": "codex", "enabled", "maxCards", "dailyRequests"?, "usedToday", "available": false } }`.
-`day` is the UTC day the counts belong to; `left` is never below 0. No key
-and no key file's path.
+`{ "day": "YYYY-MM-DD", "providers": [{ "kind": "provider", "name", "model", "maxCards", "dailyRequests", "usedToday", "left", "perCard", "cards", "exhaustedUntil"? }], "codex": { "kind": "codex", "enabled", "maxCards", "dailyRequests"?, "usedToday", "available": false } }`.
+`day` is the UTC day the counts belong to; `left` is never below 0.
+`perCard` is the requests a card needs to start there (M4), `cards` the
+cards measured for it (0: the assumed 20), `exhaustedUntil` (ISO) when a
+second rate limit exhausted it. No key and no key file's path.
 
 ### `GET /api/projects/:slug/free-workers`, `PUT /api/projects/:slug/free-workers`
 

@@ -9888,3 +9888,90 @@ carried out:
 - **The start page's reserve select stays disabled until the routing is
   read**: an unknown switch is treated as off, so the page never offers
   what the server would refuse.
+
+Step 47, M4 (budgets, 429 handling, the fall back to Claude, Codex's limit):
+
+- **Only a free worker's own cards.** The budget, the 429 handling and the
+  fall back apply to a card on the provider it was approved for, as a fixed
+  slot. A card phase 12's reserve takes at the threshold keeps phase 12's
+  handling (a failed round waits for the user), as the prompt asks for M4's
+  rules on free workers only; its requests still count in the provider's day.
+- **The start rule.** A card starts on its free worker only when the
+  worker's requests left today cover a whole card for it and for each card
+  the worker runs now (`perCard × (running + 1)`): concurrent cards share the
+  day. `perCard` is 20 until the worker finished a card, then the mean of the
+  cards it finished, raised by a margin of 1.25 and rounded up (the count is
+  a lower bound). A card that cannot start there is not held: it goes to
+  Claude, from scratch, with why (`moved.reason: budget`); waiting for the
+  next UTC day could hang a build for hours. Only cards applied on the
+  worker count in the mean, with every request the card took there (a first
+  429's included).
+- **An unreadable counters file means no free card** (M1 read it as none
+  counted, until M4 enforced the budget): the worker may be over its budget.
+  The start page proposes no free worker then, and a build moves those cards
+  to Claude. Settings still shows the limits.
+- **Claude Code's retries in a free round: 1** (`FREE_WORKER_MAX_RETRIES`,
+  `CLAUDE_CODE_MAX_RETRIES=1`, default 10), and `CLAUDE_CODE_RETRY_WATCHDOG`
+  and any `CLAUDE_CODE_MAX_RETRIES` of the server's environment are not
+  passed to it. One retry gets past a blip; every retry on a rate limit is a
+  request against the day. The reserve's rounds are as before.
+- **What a 429 is**: a result with `api_error_status: 429`, or an assistant
+  message with `error: 'rate_limit'` (H0, 10), in a round that ended without
+  a proposal. The round keeps the error's text (secrets hidden, 500
+  characters) in `rateLimited`.
+- **The first 429** discards the attempt's task (its changes with it), leaves
+  the card queued for `RATE_LIMIT_WAIT_MS` (60 s), then runs it again on the
+  same worker from the integration head: "repeat the round from the card's
+  base", the conservative choice H0 named. Before that second try the
+  project's switch is read again (off: the card goes to Claude).
+- **A round the rate limit refused is not counted against the build's cap of
+  rounds**: it did no work, and a card has at most two of them. Counted, a
+  one-card build with no fix rounds (cap 1) could neither try again nor give
+  the card to Claude.
+- **The second 429** marks the worker exhausted until its reset, in
+  `<home>/workers/usage.json` (`exhaustedUntil`, which survives a restart and
+  is never shortened by a later mark), discards the task and puts the card
+  back in the queue with `moved: { from, reason: 'exhausted', until }`. The
+  scheduler then starts it on Claude like any Claude card: at the threshold
+  the start's choice applies (the reserve if chosen and the switch is on,
+  else a pause until the reset). The card is never left running or waiting
+  without why.
+- **The reset**: a time the error carries wins (`X-RateLimit-Reset` in
+  milliseconds or seconds, or `resets_at`/`reset_at`), only when it is
+  ahead and within 8 days; otherwise the next UTC midnight, a documented
+  guess (H0, 10), said in the code and here, to be measured by the real
+  check of M6.
+- **Codex's limit** is a pure function only (`codexLimit` in
+  `src/workers/limits.ts`): the texts of H0, 7; "try again at <time>" read
+  in the server's zone (a time already past today is tomorrow's); otherwise
+  one hour. Nothing calls it before M3.
+- **Settings** shows each provider's requests a card needs and, when
+  exhausted, until when (`GET /api/workers`: `perCard`, `cards`,
+  `exhaustedUntil`). The start page proposes with the measured `perCard` and
+  never an exhausted worker.
+- **After M4's review (step 47):**
+  - **Over the threshold, the reserve never takes a card that left that same
+    provider** (exhausted, or without requests for it), **nor any card while
+    the reserve is exhausted itself**: such a card waits for Claude, as a
+    sensitive one does, and the build pauses for the usage when nothing else
+    can start. Otherwise the card that says "X exhausted → Claude" would run
+    on X and meet the same limit.
+  - **Before the try again after a first 429**, the worker is read again: if
+    another card exhausted it meanwhile, Claude does the card.
+  - **The second 429 marks the worker before discarding the task**, so a
+    discard that fails still leaves the worker exhausted for the next cards.
+  - **A card waiting out its first 429 counts as started** for the build's
+    limit of cards (it is still running there).
+  - **A card with no request counted is not recorded in the mean**: a count
+    that did not reach it would lower the mean below what a card needs.
+  - **The 429's text loses absolute paths too**, as a denial's reason.
+  - **Not changed, said here:** a card moved for its budget stays on Claude
+    (it does not wait for another card of the worker to end, nor try another
+    free worker): conservative, it spends Claude rather than hold a build;
+    a 429 seen only as an `api_retry` with no closing 429 result is not read
+    as one (Claude Code ends a refused round with its result, to check in
+    M6's real run); Codex's plain 429 is read as one hour, and M3 must pass
+    `codexTryAgainAt` the extracted message, not a JSON line; the start
+    page's select still lists an exhausted provider (with its requests
+    left) for a card moved there by hand, and the card then starts on
+    Claude with why.
