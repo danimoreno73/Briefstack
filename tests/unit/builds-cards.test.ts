@@ -103,6 +103,18 @@ describe('the planner\'s mark', () => {
     expect(prompt).toContain('when in doubt, "normal"');
   });
 
+  // Review of step 46, finding 2: narrow areas, so a simple card is not kept on Claude by a sensitive file next to it.
+  it('asks for areas as narrow as possible: files or the smallest folder, never the root nor a whole src/', () => {
+    for (const lang of ['en', 'es'] as const) {
+      const prompt = plannerPrompt({ brief: 'x' }, lang, 'tag');
+      expect(prompt).toContain('Make every "area" as narrow as possible: the exact files the task changes or creates, or the smallest folder that holds them');
+      expect(prompt).toContain('Never the project\'s root (".") nor a whole top-level source folder such as "src/" or "lib/" when the task can name its files or a smaller folder');
+      expect(prompt).toContain('better split into narrower tasks');
+      // Before the project's documents: an instruction, not data.
+      expect(prompt.indexOf('as narrow as possible')).toBeLessThan(prompt.indexOf('=== tag docs/BRIEF.md ==='));
+    }
+  });
+
   it('is optional when read back (a card without it is normal), and only simple or normal', () => {
     expect(queueItemSchema.parse({ ...CARD, kind: 'simple' })).toEqual({ ...CARD, kind: 'simple' });
     expect(queueItemSchema.parse(CARD)).not.toHaveProperty('kind');
