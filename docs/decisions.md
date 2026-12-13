@@ -9658,6 +9658,33 @@ Given in step 46's prompt, while H0's real result is still to come:
    refuses a start that assigns a sensitive card to another worker, whatever
    the page sent.
 
+## Phase 13: the user's decisions (2026-12-13)
+
+Given in step 47's prompt:
+
+1. **One switch.** With a project's free workers off, the project sends no
+   code to a third party: no card goes to a free worker as a fixed slot,
+   nor to phase 12's reserve at the usage threshold. This answers the
+   question left open after M1's review ("Decisiones sin Dani (fase 13)",
+   step 46, M1) and changes phase 12's behaviour:
+   - the start page does not offer a reserve with the switch off, and says
+     why;
+   - the server refuses a start that asks for one then (`build.invalidStart`,
+     item `reserveOff`), through the API too;
+   - at the threshold a build whose project's switch is off pauses as a
+     build without a reserve does, and its page says the switch was off
+     (`pause.reserveOff`);
+   - the real check `check-build-reserve.ts` turns its sample project's
+     switch on through the API before its build, and says so;
+   - a server whose builds use a reserve must turn the switch on for each
+     project that should keep it (the CHANGELOG's "Server changes needed").
+
+   How it is carried out beyond these points is in "Decisiones sin Dani
+   (fase 13)", step 47.
+2. **M4 and M5 go ahead in step 47, before H0's real result**, as M1 and M2
+   did: neither runs Codex. Codex's limit in M4 is only a pure function with
+   tests (its texts from H0, 7); nothing calls Codex on a card before M3.
+
 ## Decisiones sin Dani (fase 13)
 
 Step 45 (H0 by code, the diagnosis script, version 1.4.1):
@@ -9755,8 +9782,9 @@ Step 46, M1 (free workers' settings, counters and the per-project switch):
     a switch that is off by default would change what 1.4.x users rely on.
     The conservative fix is the text: the switch's "off" says that no card
     goes to a free worker and that only a reserve chosen at a build's start
-    can still take its cards at the threshold. A question for the user if
-    the switch should also gate the reserve.
+    can still take its cards at the threshold. **Replaced by the user on
+    2026-12-13: the switch also gates the reserve** ("Phase 13: the user's
+    decisions (2026-12-13)", 1).
   - **The counters file is written over only when missing or not JSON.**
     Another read error (still busy after the retries) fails the count, so
     one worker's count can never write over the others'. The day is read
@@ -9798,7 +9826,10 @@ Step 46, M2 (routing and running each card on its worker):
   the reserve at the threshold unlimited but by its slots, as in 1.4.x,
   except that a sensitive card (a card without an area included) never goes
   to the reserve now, whatever the switch: the prompt's "never the
-  sensitive ones", which changes phase 12's behaviour.
+  sensitive ones", which changes phase 12's behaviour. (Since step 47 a
+  build with the switch off has no reserve at all: "Phase 13: the user's
+  decisions (2026-12-13)", 1. A build started before with a reserve and
+  the switch off pauses at the threshold.)
 - **The switch turned off after the start sends that build's provider cards
   to Claude** when they start: the switch is the user's consent to send the
   project's code out, so it is read at each pass.
@@ -9835,3 +9866,25 @@ Step 46, M2 (routing and running each card on its worker):
   - **Not changed:** a pause the user asks while the build waits for a free
     provider takes effect at the end of that wait (at most the slot retry,
     30 seconds), as a pause while cards run waits for them.
+
+Step 47, the one switch (the user's decision of 2026-12-13, 1), how it is
+carried out:
+
+- **The switch is read at each threshold, not only at the start**, so one
+  turned off after the start counts: the build pauses (`pause.reserveOff`).
+- **It is also read before each fix round and redo of a card at work on a
+  provider** (a reserve or a free worker). Off then, the card sends nothing
+  more there: its task is discarded and the card goes back to the queue
+  (`queued`, no `provider`), for Claude from scratch or a pause at the
+  threshold. A round already running on the provider is not stopped: it
+  received its context when it started, and stopping it would not take
+  that back. Found by the part's review (finding 1).
+- **A reserve takes at most its provider's `maxCards` cards at once, over
+  every build of the server, those started before included** (1 by
+  default; before, as many as the build's slots). The rate limit is the
+  account's, and one rule for a provider's cards is simpler to say than one
+  per start. The CHANGELOG's "Server changes needed" says to write
+  `maxCards` to keep several reserve cards at once.
+- **The start page's reserve select stays disabled until the routing is
+  read**: an unknown switch is treated as off, so the page never offers
+  what the server would refuse.

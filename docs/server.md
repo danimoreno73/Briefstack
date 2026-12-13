@@ -373,6 +373,14 @@ you use only free models).
   keeps its provider for all its rounds. A failed usage reading still pauses. A
   provider whose key file is missing at that moment pauses the build, saying so.
   The planner, creations and ordinary tasks always use Claude.
+- **Since phase 13 a reserve needs the project's free-workers switch on**
+  (its page, "Free workers for this project"; off by default). With it off
+  the project sends no code to a third party: the start page offers no
+  reserve, the server refuses one, and a build whose switch went off pauses
+  at the threshold instead; a card already on the provider then runs no
+  fix round nor redo there and goes back to the queue, for Claude. A
+  provider takes at most its `maxCards` cards at once (1 by default), over
+  every build.
 - A provider's round runs in Claude Code's `default` permission mode (auto
   mode needs a Claude model): briefstack's task guard and the build's exact
   list of commands decide every call, as always. The build's page shows which

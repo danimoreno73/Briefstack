@@ -113,7 +113,8 @@ the next interview asks less.
   cards a build runs at once on that machine. A build can also go on with
   an Anthropic-compatible **reserve provider** (OpenRouter, DeepSeek,
   Kimi) when the plan's usage passes its threshold, each card showing the
-  provider it ran on. **A provider is paid per use and sees the code of the
+  provider it ran on, for a project whose free-workers switch is on (off
+  by default). **A provider is paid per use and sees the code of the
   cards it runs** (through OpenRouter, so does the model's provider). See
   [docs/server.md](docs/server.md).
 

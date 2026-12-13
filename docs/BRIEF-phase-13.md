@@ -53,7 +53,10 @@ threshold, and Codex is off in server mode and never runs a build's card.
    (2026-12-12)"); nothing is asked
    once the build runs. At the usage threshold, phase 12's choice stays
    (pause or reserve); with reserve, `normal` cards may also go to a free
-   worker, never sensitive ones (those wait for Claude).
+   worker, never sensitive ones (those wait for Claude). (Note, 2026-12-13,
+   the user's decision: the reserve too only with the project's free
+   workers on; off, the build pauses at the threshold; decisions.md, "Phase
+   13: the user's decisions (2026-12-13)".)
 6. **Codex in a build** runs a card's rounds itself, without its shell
    (phase 10's measured no-shell set): it edits files in the card's
    worktree and runs no command; briefstack runs the checks after each round

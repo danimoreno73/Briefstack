@@ -19,8 +19,8 @@ made without the user goes in decisions.md, "Decisiones sin Dani (fase 13)".
 
 ## 0. Status
 
-Updated 2026-12-12 (step 46: M1 and M2 before H0's real result, by the
-user's decision; M3 waits for it).
+Updated 2026-12-13 (step 47: one switch for the reserve too, by the user's
+decision of 2026-12-13; M4 and M5 before H0's real result; M3 waits for it).
 
 | # | Milestone | State |
 |---|---|---|
@@ -28,6 +28,7 @@ user's decision; M3 waits for it).
 | M1 | Workers in `config.json` and Settings; Codex in server mode for builds (off by default); the per-project free-workers switch (off by default); the daily counters | done in step 46 (`841473a`, `13158b2`, `2a99baa`, `74a1939`, and its docs), before H0's real result by the user's decision; nothing runs on a free worker in M1 but phase 12's reserve |
 | M2 | Routing: the planner's `simple`/`normal` mark, the sensitive-area rule in code, the start page's assignment, each card's worker | done in step 46 (`9fc2449`, `c4da8f4`, `830930a`, `13f16f1`, and its docs), before H0's real result by the user's decision. **Until M4, a real build with free workers could run out of a worker's daily requests mid-card without moving it to Claude**: the budget, the 429 and the fall back are M4's |
 | M3 | Codex as a card's worker, without its shell (**only if H0's real result allows it**; otherwise dropped on the server and the user decides, the brief's §2.3) | not started; **waits for H0's real result** |
+| One switch | The project's free-workers switch also gates phase 12's reserve (the user's decision of 2026-12-13) | done in step 47 |
 | M4 | Budgets, 429 handling, the fall back to Claude from scratch, Codex's limit answer | not started |
 | M5 | Quality: `freeFixRounds`, the fixed filter, the quick Claude review, the summary per worker | not started |
 | M6 | Docs (`docs/server.md`, README, `docs/api.md`, CHANGELOG) and the real check `check-build-free.ts`, prepared, not run | not started |

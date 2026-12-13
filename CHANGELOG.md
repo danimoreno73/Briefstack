@@ -2,11 +2,20 @@
 
 ## Unreleased
 
-**Server changes needed so far: none.** The dependency update below changes
-only `package-lock.json`: no range in `package.json`, no direct production
-dependency, start option, environment variable, host or Claude Code version
-changed (the Agent SDK stays 0.3.286, Claude Code 2.1.286); the image's
-`npm ci` picks the new lockfile.
+**Server changes needed so far: two, for a server whose builds use a
+reserve provider.** First, **turn on the free-workers switch of each project
+that should keep using it** (its page, "Free workers for this project", or
+`PUT /api/projects/<slug>/free-workers` with `{"on": true}`). With the
+switch off, which is the default, a project now sends no code to a third
+party: a build start that asks for a reserve is refused, and a build
+already started with one pauses at the threshold instead of going on with
+it. Second, **a reserve now runs at most its `maxCards` cards at once**, 1
+by default, over every build of the server: to keep several cards on it at
+once, write `maxCards` (up to 4) in its `reserveProviders` entry. Nothing else: the
+dependency update below changes only `package-lock.json` (no range in
+`package.json`, no direct production dependency, start option, environment
+variable, host or Claude Code version changed; the Agent SDK stays 0.3.286,
+Claude Code 2.1.286); the image's `npm ci` picks the new lockfile.
 
 - **Dependencies:** `npm audit fix` (without `--force`) closes the 12
   vulnerable packages `npm audit` reported (1 critical, 11 moderate). At run time, the
@@ -19,8 +28,9 @@ changed (the Agent SDK stays 0.3.286, Claude Code 2.1.286); the image's
   - Each `reserveProviders` entry may set `maxCards` (the most cards it runs
     at once as a free worker, 1 to 4, default 1) and `dailyRequests` (its
     requests a day, default 50, OpenRouter's lowest free limit). Both are
-    optional; without them a reserve behaves as in 1.4.x. Raising a budget is
-    a `config.json` change.
+    optional. Raising a budget is a `config.json` change. (Since the one
+    switch below, `maxCards` also bounds a reserve's cards at the
+    threshold.)
   - `codexWorker` (`{ "enabled": true }`, with optional `maxCards` and
     `dailyRequests`) is Codex as a builds' worker: off unless written by hand,
     in local and in server mode. Codex runs no build's card before M3, and
@@ -54,14 +64,28 @@ changed (the Agent SDK stays 0.3.286, Claude Code 2.1.286); the image's
     At the threshold, phase 12's choice holds; each card shows its worker,
     and where it ran when that was elsewhere.
   - **Changed from 1.4.x: a reserve at the threshold never takes a card in a
-    sensitive area**, whether or not the project's free workers are on: such
-    a card, and a card without an area (the whole project), waits for
+    sensitive area** (and since the one switch below, a reserve needs the
+    project's free workers on): such a card, and a card without an area (the whole project), waits for
     Claude, and when only such cards could start the build pauses for the
     usage until its reset. Cards the planner gives an area (every build
     planned since phase 11) are routed as before.
   - **Not yet:** a free worker's daily budget is not enforced while a build
     runs, nor a 429 or a fall back to Claude (M4): a real build with free
     workers could run out of requests on a card.
+- **One switch for a project's code** (the user's decision of 2026-12-13;
+  **changed from 1.4.x**): a project's free-workers switch now also gates
+  phase 12's reserve. With it off (the default) the start page offers no
+  reserve and says why, the server refuses a start with one (`400
+  build.invalidStart`, item `reserveOff`), and a build started before with
+  a reserve pauses at the threshold as one without a reserve does; its page
+  says the switch was off (`pause.reserveOff`). A card already at work on a
+  provider when the switch goes off runs no fix round nor redo there: it
+  goes back to the queue, for Claude from scratch (or a pause at the
+  threshold). With the switch on, a reserve takes cards at the threshold as
+  in 1.4.x, but at most its provider's `maxCards` at once (1 by default;
+  before, as many as the build's slots). The real check
+  `check-build-reserve.ts` turns its sample project's switch on through the
+  API, and says so.
 
 ## 1.4.1 — 2026-12-09
 

@@ -1280,7 +1280,16 @@ At the usage threshold, a build started with `reserve` goes on with that
 provider while the plan is over a threshold (each card keeps the provider it
 started on for all its rounds); otherwise it pauses as before. A provider
 that is gone from `config.json`, or whose key file cannot be read as one
-line, pauses the build with `pause.reserveMissing`. Each card of a build
+line, pauses the build with `pause.reserveMissing`.
+
+Since phase 13 a reserve needs the project's free-workers switch on (below;
+the user's decision of 2026-12-13: with it off the project sends no code to
+a third party). A start with `reserve` and the switch off is refused (`400
+build.invalidStart`, item `{ "key": "reserveOff" }`). The switch is read
+again at each threshold: off then, the build pauses as one without a
+reserve, with `pause.reserveOff: true`; and before each fix round and redo
+of a card at work on a provider: off then, the card's task is discarded and
+the card goes back to the queue (`queued`, no `provider`), for Claude. Each card of a build
 carries `provider` (absent: Claude), and each round of its task `provider`;
 the round's `claude` tokens are then that provider's.
 
@@ -1309,8 +1318,9 @@ them:
 
 - per provider, `maxCards` (the most cards at once, 1 to 4, default 1) and
   `dailyRequests` (its requests a day, default 50, OpenRouter's lowest free
-  limit; raising it is a `config.json` change). Without them a provider
-  behaves as in 1.4.x as a reserve.
+  limit; raising it is a `config.json` change). `maxCards` also bounds
+  the provider's cards as a reserve at the threshold, over every build of
+  the server.
 - `codexWorker`: `{ "enabled": boolean, "maxCards"?, "dailyRequests"? }`,
   off when absent, in local and in server mode. Codex runs no build's card
   before milestone M3.
@@ -1331,7 +1341,8 @@ and no key file's path.
 ### `GET /api/projects/:slug/free-workers`, `PUT /api/projects/:slug/free-workers`
 
 A project's free-workers switch: `{ "on": boolean }`, `false` until the
-user turns it on. `PUT` takes `{ "on": boolean }` and nothing else (400
+user turns it on. Off, no card of the project's builds goes to a free
+worker nor to a reserve provider at the threshold. `PUT` takes `{ "on": boolean }` and nothing else (400
 `web.invalidBody` otherwise) and answers the saved value. 404
 `task.projectNotFound` for a project the library does not have.
 
