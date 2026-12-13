@@ -19,7 +19,7 @@ import type { TaskChecks } from './checks.js';
 import { allFiles, branchHead, commitRound, createDetachedWorktree, createTaskWorktree, headOf, isTaskWorktree, removeDetachedWorktree, removeTaskWorktree, restoreToHead } from './git.js';
 import { proposalDiff, type ProposalDiff } from './proposal.js';
 import { checkTaskPreconditions } from './preconditions.js';
-import { roundPrompt, UNATTENDED_DENIED, type TaskRunner, type TaskRunnerEvent, type TaskRunnerHandle, type TaskRunnerOutcome } from './runner.js';
+import { RATE_LIMIT_TEXT_MAX, roundPrompt, UNATTENDED_DENIED, type TaskRunner, type TaskRunnerEvent, type TaskRunnerHandle, type TaskRunnerOutcome } from './runner.js';
 import { inspectProject, projectRestrictions, type ProjectInspection } from './session.js';
 import { TaskApprovals, TASK_DIALOG_TIMEOUT_MS, type ApprovalRequest, type CommandFeature, type ShellAnswer } from './shell.js';
 import { newTaskId, type TaskStore } from './store.js';
@@ -45,6 +45,8 @@ export interface UnattendedRound {
   provider?: ReserveProvider;
   /** More requests the round sent to its model (phase 13), as they come: a free worker's daily counter. */
   onRequests?(count: number): void;
+  /** A free worker's round (phase 13, M4): `provider` is a fixed slot, Claude Code retries less. */
+  freeWorker?: boolean;
 }
 
 /** Where a build's task starts (phase 9). */
@@ -1042,6 +1044,7 @@ export class TaskManager {
       prompt: unattended?.prompt ?? roundPrompt({ description: record.description, round: n, ...(changes === undefined ? {} : { changes }), lang }),
       ...(unattended === undefined ? {} : { unattended: true }),
       ...(unattended?.provider === undefined ? {} : { provider: unattended.provider }),
+      ...(unattended?.provider !== undefined && unattended.freeWorker === true ? { freeWorker: true } : {}),
       worktree,
       model: record.model,
       effort: record.effort,
@@ -1316,6 +1319,14 @@ export class TaskManager {
       } catch {
         // A counter that fails never ends a round.
       }
+      return;
+    }
+    if (event.kind === 'rateLimited') {
+      // The model's rate limit (phase 13, M4): kept with the round, for the build to tell it from any other failure.
+      const target = l.record.rounds.at(-1);
+      if (target === undefined || target.n !== round || target.finishedAt !== undefined) return;
+      // Secrets already hidden by the runner; no absolute path either, as a denial's reason (review of part 2, minor 9).
+      target.rateLimited = hideAbsolutePaths(redactSecretLines(event.text)).slice(0, RATE_LIMIT_TEXT_MAX);
       return;
     }
     if (event.kind === 'denial') {

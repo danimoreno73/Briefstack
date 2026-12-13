@@ -13,11 +13,11 @@ import { evaluateTaskToolUse, type TaskGuardRules } from './guard.js';
 import { writeTaskRulesSync } from './guardCommand.js';
 import { createTaskToolsServer, type CodexDelegate } from '../codex/tool.js';
 import { TASK_TOOLS_SERVER_NAME } from '../codex/toolNames.js';
-import { claudeUsageOf, closeTaskSession, codexDelegateFor, openTaskSession, requestsIn, taskHookEvent, UNATTENDED_DENIED, UNATTENDED_QUESTION, workTarget, type TaskRunner, type TaskRunnerHandle, type TaskRunnerOutcome, type TaskRunnerStartOptions } from './runner.js';
+import { claudeUsageOf, closeTaskSession, codexDelegateFor, openTaskSession, RATE_LIMIT_TEXT_MAX, rateLimitIn, requestsIn, taskHookEvent, UNATTENDED_DENIED, UNATTENDED_QUESTION, workTarget, type TaskRunner, type TaskRunnerHandle, type TaskRunnerOutcome, type TaskRunnerStartOptions } from './runner.js';
 import { taskFlagSettings, taskTools, TASK_ENV } from './session.js';
-import { isAnthropicCredential, prepareProviderConfigDir, providerConfigDir, providerEnvironment, readProviderKey, scrubBlockedStart } from '../providers/env.js';
+import { FREE_WORKER_MAX_RETRIES, isAnthropicCredential, prepareProviderConfigDir, providerConfigDir, providerEnvironment, readProviderKey, scrubBlockedStart } from '../providers/env.js';
 import { describeCommand, TaskApprovals, TASK_HOOK_TIMEOUT_S } from './shell.js';
-import { resultError, roundFailedError } from './roundFailure.js';
+import { hideSecrets, resultError, roundFailedError } from './roundFailure.js';
 import { ClaudeProcessWatch } from '../creation/processWatch.js';
 
 /**
@@ -223,7 +223,7 @@ class TaskSdkRun {
       // Claude Code's own folder for a provider's round, with no sign-in: the plan's `/login` stays out of it (step 43).
       const configDir = providerConfigDir(home, this.deps.pathEnv.pathApi);
       if (provider !== undefined) await prepareProviderConfigDir(configDir);
-      const env = provider === undefined || key === undefined ? clean.env : providerEnvironment(clean.env, provider, key, { scrub: this.scrub !== false, configDir });
+      const env = provider === undefined || key === undefined ? clean.env : providerEnvironment(clean.env, provider, key, { scrub: this.scrub !== false, configDir, ...(this.options.freeWorker === true ? { maxRetries: FREE_WORKER_MAX_RETRIES } : {}) });
       const removed = provider === undefined ? clean.removed : [...clean.removed, ...Object.keys(clean.env).filter((name) => isAnthropicCredential(name))];
       this.options.io.emit({ kind: 'status', status: 'starting', ...(removed.length > 0 ? { message: `Not passed to Claude Code: ${removed.join(', ')}` } : {}) });
 
@@ -397,6 +397,10 @@ class TaskSdkRun {
     // Requests to the round's model (phase 13): counted for a free worker's daily budget, a lower bound.
     const requests = requestsIn(message, this.requestIds);
     if (requests > 0) this.options.io.emit({ kind: 'requests', count: requests });
+    // The model's rate limit once Claude Code's retries ran out (phase 13, M4): before the result ends the round, so the
+    // round's record has it when the build reads why it failed. Its text with the provider's key and secret lines hidden.
+    const limited = rateLimitIn(message);
+    if (limited !== undefined) this.options.io.emit({ kind: 'rateLimited', text: hideSecrets(limited, this.secrets).slice(0, RATE_LIMIT_TEXT_MAX) });
     if (message.type === 'system' && message.subtype === 'init') {
       this.initSeen = true;
       this.isOwn(message.session_id);

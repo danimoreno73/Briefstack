@@ -36,6 +36,8 @@ export type TaskFakeStep =
   | { kind: 'fail'; error: string }
   /** More requests to the model than the steps' own (phase 13): retries, say. Each tool call and each turn's end already counts one. */
   | { kind: 'requests'; count: number }
+  /** The model's API refusing for its rate limit (phase 13, M4): the round fails with `text`, as a 429 the retries did not get past. */
+  | { kind: 'rateLimit'; text: string }
   /** The turn's end; `usage` is Claude's tokens so far, as the result message carries them (default `FAKE_USAGE` times the turns ended). */
   | { kind: 'end'; summary: string; usage?: ClaudeUsage };
 
@@ -48,8 +50,11 @@ export interface TaskFakeRound {
   onReply?: TaskFakeStep[];
 }
 
-/** The script of each round, by its number (1, 2…); a round without one writes `CHANGES.md` and ends. */
-export type TaskFakeScript = (round: number, prompt: string) => TaskFakeRound | undefined;
+/**
+ * The script of each round, by its number (1, 2…); a round without one writes `CHANGES.md` and ends. `context`
+ * names the provider the round runs on (phase 13, M4), so a fake free worker can answer differently from Claude.
+ */
+export type TaskFakeScript = (round: number, prompt: string, context?: { provider?: string }) => TaskFakeRound | undefined;
 
 export interface TaskFakeRunnerOptions {
   script?: TaskFakeScript;
@@ -248,6 +253,11 @@ class FakeRun {
         case 'requests':
           this.options.io.emit({ kind: 'requests', count: step.count });
           break;
+        case 'rateLimit':
+          // The refused request counts, as Claude Code's own does (one per answer, one per retry).
+          this.options.io.emit({ kind: 'requests', count: 1 });
+          this.options.io.emit({ kind: 'rateLimited', text: step.text });
+          return { error: `error_during_execution, is_error true, API status 429: ${step.text}` };
         case 'end': {
           this.summary = step.summary;
           // The answer that ended the turn: one request (phase 13).
@@ -279,7 +289,7 @@ class FakeRun {
     await openTaskSession(this.options.sessionsDir, this.session, { taskId: this.options.taskId, project: this.options.project, round: this.options.round });
     this.opened();
     this.options.io.emit({ kind: 'status', status: 'running' });
-    const round = this.fake.script?.(this.options.round, this.options.prompt) ?? DEFAULT_ROUND(this.options.round);
+    const round = this.fake.script?.(this.options.round, this.options.prompt, { ...(this.options.provider === undefined ? {} : { provider: this.options.provider.name }) }) ?? DEFAULT_ROUND(this.options.round);
     let outcome: TaskRunnerOutcome;
     let result = await this.steps(round.steps);
     for (;;) {

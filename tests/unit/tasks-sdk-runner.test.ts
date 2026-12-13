@@ -6,7 +6,7 @@ import type { HookCallback, Options, Query, SDKMessage } from '@anthropic-ai/cla
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { TrackedSpawn } from '../../src/creation/processTree.js';
 import type { QuestionRequest, QuestionResult } from '../../src/creation/types.js';
-import { claudeTokens, claudeUsageOf, requestsIn, UNATTENDED_DENIED, UNATTENDED_QUESTION, type TaskRunnerEvent, type TaskRunnerStartOptions } from '../../src/tasks/runner.js';
+import { claudeTokens, claudeUsageOf, rateLimitIn, requestsIn, UNATTENDED_DENIED, UNATTENDED_QUESTION, type TaskRunnerEvent, type TaskRunnerStartOptions } from '../../src/tasks/runner.js';
 import { TaskSdkRunner } from '../../src/tasks/sdkRunner.js';
 import { TaskApprovals, type ApprovalRequest, type ShellAnswer } from '../../src/tasks/shell.js';
 import { tempDir, writeTree } from '../helpers.js';
@@ -359,6 +359,24 @@ describe('TaskSdkRunner: tool calls', () => {
     await handle.done;
   });
 
+  // Phase 13, M4: the 429 that Claude Code's retries did not get past reaches the manager as `rateLimited`.
+  it('reports a 429 once its retries ran out, as rateLimited with its text and the provider\'s key hidden', async () => {
+    const key = ['prov', 'key', 'r'.repeat(24)].join('-');
+    await writeTree(dir, { 'limited.key': `${key}\n` });
+    const provider: ReserveProvider = { name: 'openrouter', baseUrl: 'https://openrouter.invalid/api', model: 'm', keyFile: path.join(dir, 'limited.key') };
+    const { handle } = start([], true, provider);
+    await until(() => options !== undefined, 'query');
+    fake.push({ type: 'system', subtype: 'init', session_id: SESSION, tools: [] });
+    fake.push({ type: 'result', subtype: 'error_during_execution', is_error: true, api_error_status: 429, errors: [`Rate limit exceeded: free-models-per-day (key ${key})`], session_id: SESSION });
+    await until(() => events.some((event) => event.kind === 'rateLimited'), 'the rate limit');
+    const limited = events.filter((event): event is Extract<TaskRunnerEvent, { kind: 'rateLimited' }> => event.kind === 'rateLimited');
+    expect(limited).toHaveLength(1);
+    expect(limited[0]?.text).toContain('Rate limit exceeded: free-models-per-day');
+    expect(limited[0]?.text).not.toContain(key);
+    handle.finish();
+    await handle.done;
+  });
+
   it('requestsIn: new ids and retries count, a repeated id and other messages do not', () => {
     const seen = new Set<string>();
     expect(requestsIn({ type: 'assistant', message: { id: 'a' } }, seen)).toBe(1);
@@ -372,6 +390,20 @@ describe('TaskSdkRunner: tool calls', () => {
     // An answer without an id (a synthetic error) counts once by its uuid.
     expect(requestsIn({ type: 'assistant', uuid: 'x', message: {} }, seen)).toBe(1);
     expect(requestsIn({ type: 'assistant', uuid: 'x', message: {} }, seen)).toBe(0);
+  });
+
+  it('rateLimitIn: a result with API status 429 or an assistant message with a rate_limit error, nothing else (phase 13, M4)', () => {
+    expect(rateLimitIn({ type: 'result', api_error_status: 429, errors: ['Rate limit exceeded: free-models-per-day', 7] })).toBe('Rate limit exceeded: free-models-per-day');
+    expect(rateLimitIn({ type: 'result', api_error_status: 429, result: 'API Error: 429 too many' })).toBe('API Error: 429 too many');
+    expect(rateLimitIn({ type: 'result', api_error_status: 429 })).toBe('429');
+    expect(rateLimitIn({ type: 'assistant', error: 'rate_limit', message: { content: [{ type: 'text', text: 'API Error: 429 slow down' }, { type: 'tool_use' }] } })).toBe('API Error: 429 slow down');
+    expect(rateLimitIn({ type: 'assistant', error: 'rate_limit', message: { content: [] } })).toBe('rate_limit');
+    // Other statuses and errors are not a rate limit.
+    expect(rateLimitIn({ type: 'result', api_error_status: 500, errors: ['overloaded'] })).toBeUndefined();
+    expect(rateLimitIn({ type: 'assistant', error: 'server_error', message: { content: [] } })).toBeUndefined();
+    expect(rateLimitIn({ type: 'result', subtype: 'success' })).toBeUndefined();
+    expect(rateLimitIn(null)).toBeUndefined();
+    expect(rateLimitIn('429')).toBeUndefined();
   });
 
   it('claudeUsageOf: modelUsage first, the main loop\'s usage without it, nothing from a message without counts', () => {

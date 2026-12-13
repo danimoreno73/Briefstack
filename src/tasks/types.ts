@@ -101,6 +101,11 @@ const roundSchema = z.object({
    * "Phase 13: H0", 12): a lower bound. Absent in rounds before it.
    */
   requests: z.int().min(0).optional(),
+  /**
+   * The round ended on its model's rate limit (phase 13, M4): what the error
+   * said, secrets hidden, cut. Absent otherwise.
+   */
+  rateLimited: z.string().max(500).optional(),
 });
 export type TaskRound = z.infer<typeof roundSchema>;
 

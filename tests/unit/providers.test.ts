@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parseConfig, providerScrubOf } from '../../src/config/index.js';
 import { checkProvider } from '../../src/providers/check.js';
 import { parseReserveProviders, providerBaseUrl, type ReserveProvider } from '../../src/providers/config.js';
-import { isAnthropicCredential, keyFileState, prepareProviderConfigDir, providerConfigDir, providerEnvironment, readProviderKey, scrubBlockedStart } from '../../src/providers/env.js';
+import { FREE_WORKER_MAX_RETRIES, isAnthropicCredential, keyFileState, prepareProviderConfigDir, providerConfigDir, providerEnvironment, readProviderKey, scrubBlockedStart } from '../../src/providers/env.js';
 import { PACKAGE_ROOT } from '../../src/packageRoot.js';
 import { startWebServer, TOKEN_HEADER, type WebServer } from '../../src/server/index.js';
 import { tempDir, writeTree } from '../helpers.js';
@@ -138,6 +138,18 @@ describe('a provider round\'s environment', () => {
     // Everything else about the key is as with the scrub on.
     expect(off.ANTHROPIC_AUTH_TOKEN).toBe(KEY);
     expect(off.ANTHROPIC_API_KEY).toBe('');
+  });
+
+  it('a free worker\'s round lowers Claude Code\'s retries and drops the server\'s retry settings; a reserve\'s keeps them (phase 13, M4)', () => {
+    const server = { PATH: 'p', CLAUDE_CODE_MAX_RETRIES: '10', CLAUDE_CODE_RETRY_WATCHDOG: '1' };
+    const free = providerEnvironment(server, provider, KEY, { scrub: true, configDir: CONFIG_DIR, maxRetries: FREE_WORKER_MAX_RETRIES });
+    expect(FREE_WORKER_MAX_RETRIES).toBe(1);
+    expect(free.CLAUDE_CODE_MAX_RETRIES).toBe('1');
+    expect(free.CLAUDE_CODE_RETRY_WATCHDOG).toBeUndefined();
+    expect(free.ANTHROPIC_AUTH_TOKEN).toBe(KEY);
+    const reserve = providerEnvironment(server, provider, KEY, { scrub: true, configDir: CONFIG_DIR });
+    expect(reserve.CLAUDE_CODE_MAX_RETRIES).toBe('10');
+    expect(reserve.CLAUDE_CODE_RETRY_WATCHDOG).toBe('1');
   });
 
   it('reads Claude Code\'s refusal to start without bubblewrap as the scrub\'s', () => {

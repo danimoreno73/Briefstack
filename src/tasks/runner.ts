@@ -25,7 +25,12 @@ export type TaskRunnerEvent =
    * assistant message with an id not seen before in the round (subagents' included), one per `api_retry`. A lower
    * bound: Claude Code's auxiliary calls send no assistant message.
    */
-  | { kind: 'requests'; count: number };
+  | { kind: 'requests'; count: number }
+  /**
+   * The model's API refused a request for its rate limit and Claude Code's own retries did not get past it (phase 13,
+   * M4; decisions.md, "Phase 13: H0", 10). `text` is what the error said, secrets hidden, for a reset time in it.
+   */
+  | { kind: 'rateLimited'; text: string };
 
 export interface TaskRunnerIO {
   askQuestions(request: QuestionRequest): Promise<QuestionResult>;
@@ -69,6 +74,11 @@ export interface TaskRunnerStartOptions {
    * effort. Its key is read when the round starts, by the runner only.
    */
   provider?: ReserveProvider;
+  /**
+   * A free worker's round (phase 13, M4): on `provider` as a fixed slot, not as phase 12's reserve. Claude Code then
+   * retries a refused request only `FREE_WORKER_MAX_RETRIES` times, briefstack doing the rest.
+   */
+  freeWorker?: boolean;
   io: TaskRunnerIO;
 }
 
@@ -113,6 +123,34 @@ export function claudeUsageOf(message: unknown): ClaudeUsage | undefined {
     const output = count(fields.output_tokens);
     if (input === undefined || output === undefined) return undefined;
     return { input, output, cacheRead: count(fields.cache_read_input_tokens) ?? 0, cacheCreation: count(fields.cache_creation_input_tokens) ?? 0 };
+  }
+  return undefined;
+}
+
+/** The most of a rate limit's text a round keeps (phase 13, M4): enough for a reset time in it. */
+export const RATE_LIMIT_TEXT_MAX = 500;
+
+/**
+ * Whether an SDK message says the model's API refused a request for its rate
+ * limit, once Claude Code's own retries ran out (phase 13, M4; decisions.md,
+ * "Phase 13: H0", 10): a result with `api_error_status` 429, or an assistant
+ * message with `error: 'rate_limit'`. Its text, for a reset time in it; an
+ * `api_retry` is not one, Claude Code may still get through.
+ */
+export function rateLimitIn(message: unknown): string | undefined {
+  if (typeof message !== 'object' || message === null) return undefined;
+  const fields = message as { type?: unknown; api_error_status?: unknown; error?: unknown; errors?: unknown; result?: unknown; message?: { content?: unknown } };
+  if (fields.type === 'result' && fields.api_error_status === 429) {
+    const errors = Array.isArray(fields.errors) ? fields.errors.filter((item): item is string => typeof item === 'string') : [];
+    return errors.length > 0 ? errors.join(' | ') : typeof fields.result === 'string' ? fields.result : '429';
+  }
+  if (fields.type === 'assistant' && fields.error === 'rate_limit') {
+    const content = Array.isArray(fields.message?.content) ? (fields.message.content as unknown[]) : [];
+    const text = content
+      .map((block) => (typeof block === 'object' && block !== null && (block as { type?: unknown }).type === 'text' ? String((block as { text?: unknown }).text ?? '') : ''))
+      .join(' ')
+      .trim();
+    return text === '' ? 'rate_limit' : text;
   }
   return undefined;
 }

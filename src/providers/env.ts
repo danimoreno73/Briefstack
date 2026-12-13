@@ -32,7 +32,19 @@ export interface ProviderRoundSettings {
   scrub: boolean;
   /** Claude Code's configuration folder for the round: briefstack's own, never the user's (`providerConfigDir`). */
   configDir: string;
+  /** Claude Code's retries of a refused request (phase 13, M4): a free worker's round sets `FREE_WORKER_MAX_RETRIES`. */
+  maxRetries?: number;
 }
+
+/**
+ * Claude Code's retries of a refused API request in a free worker's round
+ * (phase 13, M4; decisions.md, "Phase 13: H0", 10). Claude Code retries 10
+ * times by default, each one a request against the worker's daily budget,
+ * and on a rate limit each one is refused as the first was. One retry still
+ * gets past a brief blip; briefstack does the rest: it waits a minute and
+ * runs the card again from its base, then gives the card to Claude.
+ */
+export const FREE_WORKER_MAX_RETRIES = 1;
 
 /**
  * Claude Code's configuration folder for every reserve provider's round
@@ -77,6 +89,9 @@ export function providerEnvironment(clean: Readonly<Record<string, string | unde
   const env: Record<string, string | undefined> = {};
   for (const [name, value] of Object.entries(clean)) {
     if (value === undefined || isAnthropicCredential(name)) continue;
+    // A free worker's retry settings come from here only (phase 13, M4): `CLAUDE_CODE_RETRY_WATCHDOG` would keep
+    // retrying a 429 past the cap, a request each time (decisions.md, "Phase 13: H0", 10). The reserve's are as before.
+    if (settings.maxRetries !== undefined && (name === 'CLAUDE_CODE_MAX_RETRIES' || name === 'CLAUDE_CODE_RETRY_WATCHDOG')) continue;
     env[name] = value;
   }
   const small = provider.smallModel ?? provider.model;
@@ -106,6 +121,7 @@ export function providerEnvironment(clean: Readonly<Record<string, string | unde
     // decisions", 2026-12-05): `0`, not absent, which the documentation reads as off and which Claude Code 2.1.337
     // also needs where it would turn the scrub on by itself (under GitHub Actions).
     CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: settings.scrub ? '1' : '0',
+    ...(settings.maxRetries === undefined ? {} : { CLAUDE_CODE_MAX_RETRIES: String(settings.maxRetries) }),
   };
 }
 
