@@ -21,11 +21,58 @@ export type WorkerKey = `provider:${string}` | 'codex';
 
 export const providerKey = (name: string): WorkerKey => `provider:${name}`;
 
+/**
+ * One worker's entry: its requests on `day` (UTC), and since M4 until when
+ * it is exhausted (a 429 twice, or Codex's limit answer) and the cards it
+ * finished with their requests, for the mean a card needs. The last two do
+ * not start again with the day.
+ */
+const workerEntrySchema = z.object({
+  day: z.string(),
+  requests: z.int().min(0),
+  exhaustedUntil: z.string().optional(),
+  cards: z.int().min(0).optional(),
+  cardRequests: z.int().min(0).optional(),
+});
+type WorkerEntry = z.infer<typeof workerEntrySchema>;
+
 const usageSchema = z.object({
   v: z.literal(1),
-  workers: z.record(z.string(), z.object({ day: z.string(), requests: z.int().min(0) })),
+  workers: z.record(z.string(), workerEntrySchema),
 });
 type UsageFile = z.infer<typeof usageSchema>;
+
+/**
+ * Requests a card is assumed to need before a worker finished any (phase 13,
+ * M2 and M4; BRIEF-phase-13 §2.7): with 50 a day, two cards. Then the mean
+ * of the cards it finished replaces it.
+ */
+export const ASSUMED_REQUESTS_PER_CARD = 20;
+/**
+ * The measured mean is raised by this much: the count is a lower bound
+ * (decisions.md, "Phase 13: H0", 12), so a card is started only with that
+ * margin left until the real check compares the count with OpenRouter's.
+ */
+export const REQUESTS_MARGIN = 1.25;
+
+/** Requests a whole card of this worker needs: the assumed figure, or the measured mean with its margin. */
+export function requestsPerCard(entry: Pick<WorkerEntry, 'cards' | 'cardRequests'> | undefined): number {
+  const cards = entry?.cards ?? 0;
+  if (cards <= 0) return ASSUMED_REQUESTS_PER_CARD;
+  return Math.max(1, Math.ceil(((entry?.cardRequests ?? 0) / cards) * REQUESTS_MARGIN));
+}
+
+/** What a build reads of one worker before a card starts on it (phase 13, M4). */
+export interface WorkerState {
+  /** Requests counted today (UTC). */
+  usedToday: number;
+  /** Until when it is exhausted, when that is still ahead. */
+  exhaustedUntil?: Date;
+  /** Requests a whole card needs (`requestsPerCard`). */
+  perCard: number;
+  /** Cards it finished, the mean's base. */
+  cards: number;
+}
 
 const switchSchema = z.object({ v: z.literal(1), freeWorkers: z.boolean() });
 
@@ -136,10 +183,71 @@ export function addRequests(home: string, key: WorkerKey, count: number, now: Da
     const saved = await readUsage(home);
     const before = saved.workers[key];
     const requests = (before?.day === day ? before.requests : 0) + count;
-    saved.workers[key] = { day, requests };
+    // What does not start again with the day (M4) is kept.
+    saved.workers[key] = { ...before, day, requests };
     await writeAtomic(file, saved);
     return requests;
   });
+}
+
+/** Changes one worker's entry in turn, from the file as it is now (its requests of an earlier day read as 0). */
+function changeEntry(home: string, key: WorkerKey, now: () => Date, change: (entry: WorkerEntry) => WorkerEntry): Promise<void> {
+  const file = usageFile(home);
+  return serial(file, async () => {
+    const day = utcDay(now());
+    const saved = await readUsage(home);
+    const before = saved.workers[key];
+    const entry: WorkerEntry = before === undefined ? { day, requests: 0 } : before.day === day ? before : { ...before, day, requests: 0 };
+    saved.workers[key] = change(entry);
+    await writeAtomic(file, saved);
+  });
+}
+
+/**
+ * Marks a worker exhausted until `until` (phase 13, M4): a 429 twice, or
+ * Codex's limit answer. Kept in the home, so a restart keeps it; a later
+ * time never shortens an earlier one still ahead.
+ */
+export function markExhausted(home: string, key: WorkerKey, until: Date, now: () => Date = () => new Date()): Promise<void> {
+  return changeEntry(home, key, now, (entry) => {
+    const before = entry.exhaustedUntil === undefined ? undefined : new Date(entry.exhaustedUntil);
+    const keep = before !== undefined && Number.isFinite(before.getTime()) && before.getTime() > until.getTime();
+    return { ...entry, exhaustedUntil: (keep ? before : until).toISOString() };
+  });
+}
+
+/** Records a card the worker finished with its requests (phase 13, M4): the mean a card needs. */
+export function recordCard(home: string, key: WorkerKey, requests: number, now: () => Date = () => new Date()): Promise<void> {
+  if (!Number.isSafeInteger(requests) || requests < 0) return Promise.resolve();
+  return changeEntry(home, key, now, (entry) => ({ ...entry, cards: (entry.cards ?? 0) + 1, cardRequests: (entry.cardRequests ?? 0) + requests }));
+}
+
+/**
+ * Every worker's state now, by key: requests today, exhausted until (only
+ * when still ahead) and the requests a card needs. A worker never counted is
+ * absent (no requests, not exhausted, `ASSUMED_REQUESTS_PER_CARD`).
+ */
+export async function workerStates(home: string, now: Date): Promise<Map<WorkerKey, WorkerState>> {
+  const day = utcDay(now);
+  // Since M4 the budget is enforced: a counters file that is there but cannot be read as counters throws, and the
+  // build then gives no card to a free worker (it might be over its budget), instead of reading it as none counted.
+  const exists = await retrying(() => readFile(usageFile(home), 'utf8')).then(
+    () => true,
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return false;
+      throw error;
+    },
+  );
+  const parsed = exists ? usageSchema.safeParse(await readJson(usageFile(home))) : undefined;
+  if (parsed !== undefined && !parsed.success) throw new Error('The free workers\' counters file cannot be read.');
+  const saved: UsageFile = parsed?.success === true ? parsed.data : { v: 1, workers: {} };
+  const out = new Map<WorkerKey, WorkerState>();
+  for (const [key, entry] of Object.entries(saved.workers)) {
+    const until = entry.exhaustedUntil === undefined ? undefined : new Date(entry.exhaustedUntil);
+    const ahead = until !== undefined && Number.isFinite(until.getTime()) && until.getTime() > now.getTime();
+    out.set(key as WorkerKey, { usedToday: entry.day === day ? entry.requests : 0, perCard: requestsPerCard(entry), cards: entry.cards ?? 0, ...(ahead ? { exhaustedUntil: until } : {}) });
+  }
+  return out;
 }
 
 /**
