@@ -307,6 +307,12 @@ const pauseSchema = z.object({
   sevenDay: z.number().nullable().optional(),
   /** The reserve chosen at the start could not take over (phase 12): no longer in config.json, or its key file unusable then. */
   reserveMissing: z.string().optional(),
+  /**
+   * The reserve chosen at the start did not take over because the project's
+   * free workers were off then (phase 13; the user's decision of 2026-12-13:
+   * with the switch off the project sends no code to a third party).
+   */
+  reserveOff: z.literal(true).optional(),
 });
 
 /** A build resumes by itself after a restart at most this many times in a row without a card ending (phase 12). */

@@ -37,8 +37,8 @@ test.describe('free workers', () => {
     await goTo(page, app, '#/projects/garden');
     const box = page.getByTestId('free-workers');
     await expect(box.getByTestId('free-workers-switch')).not.toBeChecked(SLOW);
-    await expect(box.getByTestId('free-workers-state')).toContainText('no card of this project\'s builds is given to a free worker');
-    await expect(box.getByTestId('free-workers-state')).toContainText('Only a reserve provider you choose at a build\'s start');
+    await expect(box.getByTestId('free-workers-state')).toContainText('this project sends no code to a third party');
+    await expect(box.getByTestId('free-workers-state')).toContainText('no reserve provider takes its cards at the usage threshold');
     await expect(box).toContainText('OpenRouter\'s privacy settings for free models');
     await box.getByTestId('free-workers-switch').check();
     await expect(box.getByTestId('free-workers-state')).toContainText('simple cards of this project\'s builds may run on a free worker');

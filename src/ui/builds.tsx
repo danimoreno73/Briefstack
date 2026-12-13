@@ -238,7 +238,6 @@ function StartForm({ build, onStarted, defaults, slotsCap }: { build: BuildViewU
   // At the usage threshold (phase 12): pause (`''`, the default) or one of config.json's reserve providers.
   const providers = useLoad<{ providers: ProviderUi[]; subprocessScrub?: boolean }>('/api/providers');
   const [reserve, setReserve] = useState('');
-  const reserveProvider = (providers.data?.providers ?? []).find((provider) => provider.name === reserve);
   const [confirm, setConfirm] = useState(false);
   const action = useAction();
   // Phase 13, M2: the server's routing of the cards as they are now (sensitive areas, the project's switch, the
@@ -270,6 +269,10 @@ function StartForm({ build, onStarted, defaults, slotsCap }: { build: BuildViewU
       clearTimeout(timer);
     };
   }, [routingKey, switchTick, build.id, send]);
+  // One switch (the user's decision of 2026-12-13): with the project's free workers off there is no reserve, so the
+  // choice is pause; the server refuses a reserve then too. Until the routing is read, the switch is taken as off.
+  const reserveAllowed = routing?.freeWorkers === true;
+  const reserveProvider = reserveAllowed ? (providers.data?.providers ?? []).find((provider) => provider.name === reserve) : undefined;
 
   const position = (key: number): number => items.findIndex((item) => item.key === key) + 1;
   const update = (key: number, change: Partial<Draft>) => setItems((current) => current.map((item) => (item.key === key ? { ...item, ...change } : item)));
@@ -540,7 +543,7 @@ function StartForm({ build, onStarted, defaults, slotsCap }: { build: BuildViewU
         <>
           <label class="label">
             {t.buildReserveLabel}
-            <select class="input" value={reserve} onChange={(event) => setReserve((event.target as HTMLSelectElement).value)} data-testid="build-reserve">
+            <select class="input" value={reserveAllowed ? reserve : ''} disabled={!reserveAllowed} onChange={(event) => setReserve((event.target as HTMLSelectElement).value)} data-testid="build-reserve">
               <option value="">{t.buildReservePause}</option>
               {(providers.data?.providers ?? []).map((provider) => (
                 <option key={provider.name} value={provider.name}>
@@ -549,6 +552,11 @@ function StartForm({ build, onStarted, defaults, slotsCap }: { build: BuildViewU
               ))}
             </select>
           </label>
+          {!reserveAllowed && (
+            <p class="t-small muted" data-testid="build-reserve-off-note">
+              {t.buildReserveOff}
+            </p>
+          )}
           {reserveProvider !== undefined && (
             <Note tone="danger" title={t.buildReserveWarningTitle(reserveProvider.name)} testId="build-reserve-warning">
               {t.buildReserveWarningBody(reserveProvider.name)}
@@ -813,6 +821,12 @@ function StatusNotes({ build }: { build: BuildViewUi }) {
       {build.state === 'paused' && build.pause?.reserveMissing !== undefined && (
         <Note tone="danger" testId="build-reserve-missing">
           {t.buildReserveMissing(build.pause.reserveMissing)}
+        </Note>
+      )}
+      {/* Phase 13: one switch (the user's decision of 2026-12-13): the reserve did not take over, free workers were off. */}
+      {build.state === 'paused' && build.pause?.reserveOff === true && (
+        <Note tone="plain" testId="build-reserve-off">
+          {t.buildReserveOffPaused(build.settings?.reserve ?? '')}
         </Note>
       )}
       {build.state === 'paused' && build.pause?.reason === 'usageUnread' && <Note tone="plain" testId="build-paused">{t.buildPausedUnread(until)}</Note>}

@@ -42,7 +42,8 @@ export interface StartIssueFacts {
     | 'workerSensitive'
     | 'workerOff'
     | 'workerUnavailable'
-    | 'workerUnknown';
+    | 'workerUnknown'
+    | 'reserveOff';
   /** Why a card is sensitive (phase 13). */
   sensitive: SensitiveKindUi | undefined;
   /** A card's area problem (phase 11). */
@@ -104,6 +105,7 @@ const START_ISSUE_KEYS = new Set([
   'workerOff',
   'workerUnavailable',
   'workerUnknown',
+  'reserveOff',
 ]);
 const START_ISSUE_FIELDS = new Set(['title', 'instruction', 'doneWhen', 'dependsOn', 'area', 'size', 'kind']);
 const START_ISSUE_PROBLEMS = new Set(['empty', 'spaces', 'lines', 'long', 'secret', 'invisible', 'compound', 'wildcard', 'chars', 'quote']);
@@ -614,7 +616,7 @@ export const uiMessages = defineCatalogue({
     buildBoardTitle: 'The board',
     buildBoardSlots: (slots: number) => (slots === 1 ? 'One card at a time.' : `Up to ${slots} cards at once, never two whose areas overlap.`),
     buildBoardPauses: 'At the usage threshold it pauses.',
-    buildBoardReserve: (name: string) => `At the usage threshold it goes on with the reserve provider ${name}.`,
+    buildBoardReserve: (name: string) => `At the usage threshold it goes on with the reserve provider ${name}, while this project's free workers are on; otherwise it pauses.`,
     buildColumn: (column: string): string =>
       ({ pending: 'Pending', blocked: 'Blocked', running: 'Running', waiting: 'Waiting for you', done: 'Done', skipped: 'Skipped' })[column] ?? column,
     buildCardWholeProject: 'the whole project',
@@ -720,6 +722,8 @@ export const uiMessages = defineCatalogue({
           return `task ${i.n} is on Codex, which is not available as a worker yet`;
         case 'workerUnknown':
           return `task ${i.n} is on a provider that config.json no longer has`;
+        case 'reserveOff':
+          return 'a reserve at the usage threshold needs this project\'s free workers on: with them off, no card goes to a third party';
       }
     },
     buildSensitive: (kind: SensitiveKindUi): string => SENSITIVE_TEXT.en[kind],
@@ -754,13 +758,17 @@ export const uiMessages = defineCatalogue({
     buildReserveWarningBody: (name: string) =>
       `While the plan usage is over a threshold, the cards that start run on ${name}: it is billed per use to its key (set a spending cap in its console), and it receives the code, the prompts and the command output of those cards. Where that data goes and how long it is kept is what ${name}'s own terms say. The planner, creations and ordinary tasks stay on Claude. The exact commands, the checks and the final apply do not change.`,
     buildReserveMissing: (name: string) => `The reserve provider ${name} could not take over: it is no longer in config.json, or its key file is missing, empty or does not hold a key on one line. Fix it in config.json or in its file; the build resumes as written above.`,
+    buildReserveOff:
+      'A reserve needs this project\'s free workers on (the switch above): with them off, the project sends no code to a third party, so at the threshold the build pauses.',
+    buildReserveOffPaused: (name: string) =>
+      `The reserve provider ${name} did not take over: this project's free workers are off, so no card goes to a third party. Turn them on in the project's page to let the reserve go on at the next threshold; the build resumes as written above.`,
     buildTaskProvider: (name: string) => `on ${name}`,
     providerScrubOffTitle: 'The approved commands see the provider\'s key in their environment',
     providerScrubOffBody:
       'config.json sets "providerSubprocessScrub": false, so the rounds that run on a reserve provider do not ask Claude Code to scrub credentials from the commands it starts: an approved command, a check or a hook of those rounds can read the provider\'s key from its environment. It is meant for a machine where the scrub cannot run (on Linux it needs bubblewrap, which a hardened container cannot use). The key file is readable by the same user anyway; what protects the key is the provider\'s spending cap and, on a server set up as docs/server.md says, its outbound allowlist. Set it back to true, or remove it, where bubblewrap works.',
     providersTitle: 'Reserve providers',
     providersIntro:
-      'Providers a build may go on with at the usage threshold, from config.json. They are written there by hand, not here. briefstack never holds their keys: it reads each key file when a round starts.',
+      'Providers a build may go on with at the usage threshold, from config.json, for a project whose free workers are on. They are written there by hand, not here. briefstack never holds their keys: it reads each key file when a round starts.',
     providerModels: (model: string, small: string | undefined) => (small === undefined ? `Model ${model}` : `Model ${model} · small model ${small}`),
     providerKeyFile: 'Key file',
     providerCheck: 'Check',
@@ -802,8 +810,8 @@ export const uiMessages = defineCatalogue({
     workerCodexUnavailable: 'Not available yet: Codex runs a build\'s cards only after milestone M3, once its check in the server\'s container is done.',
     freeWorkersTitle: 'Free workers for this project',
     freeWorkersOff:
-      'Off: no card of this project\'s builds is given to a free worker. Only a reserve provider you choose at a build\'s start, for the usage threshold, can still take its cards then, never one in a sensitive area.',
-    freeWorkersOn: 'On: simple cards of this project\'s builds may run on a free worker.',
+      'Off: this project sends no code to a third party. No card of its builds goes to a free worker, and no reserve provider takes its cards at the usage threshold: the build pauses there.',
+    freeWorkersOn: 'On: simple cards of this project\'s builds may run on a free worker, and a reserve chosen at a build\'s start may take its cards at the usage threshold, never one in a sensitive area.',
     freeWorkersSwitch: 'Let free workers take simple cards',
     freeWorkersWhere:
       'With it on, a card given to a free worker sends that card\'s code, prompts and command output to that worker\'s provider (OpenRouter, or ChatGPT for Codex). Check their training settings first: OpenRouter\'s privacy settings for free models, and ChatGPT\'s data controls for Codex. Each build\'s start page then shows which worker each card gets.',
@@ -2117,7 +2125,7 @@ export const uiMessages = defineCatalogue({
     buildBoardTitle: 'El tablero',
     buildBoardSlots: (slots: number) => (slots === 1 ? 'Una tarjeta cada vez.' : `Hasta ${slots} tarjetas a la vez, nunca dos cuyas zonas se solapen.`),
     buildBoardPauses: 'En el umbral de uso se pausa.',
-    buildBoardReserve: (name: string) => `En el umbral de uso sigue con el proveedor de reserva ${name}.`,
+    buildBoardReserve: (name: string) => `En el umbral de uso sigue con el proveedor de reserva ${name}, mientras los trabajadores gratuitos de este proyecto estén encendidos; si no, se pausa.`,
     buildColumn: (column: string): string =>
       ({ pending: 'Pendientes', blocked: 'Bloqueadas', running: 'En marcha', waiting: 'Esperándote', done: 'Hechas', skipped: 'Saltadas' })[column] ?? column,
     buildCardWholeProject: 'todo el proyecto',
@@ -2223,6 +2231,8 @@ export const uiMessages = defineCatalogue({
           return `la tarea ${i.n} está en Codex, que aún no está disponible como trabajador`;
         case 'workerUnknown':
           return `la tarea ${i.n} está en un proveedor que config.json ya no tiene`;
+        case 'reserveOff':
+          return 'una reserva en el umbral de uso necesita los trabajadores gratuitos de este proyecto encendidos: con ellos apagados, ninguna tarjeta va a un tercero';
       }
     },
     buildSensitive: (kind: SensitiveKindUi): string => SENSITIVE_TEXT.es[kind],
@@ -2257,13 +2267,17 @@ export const uiMessages = defineCatalogue({
     buildReserveWarningBody: (name: string) =>
       `Mientras el uso del plan esté por encima de un umbral, las tarjetas que empiecen irán con ${name}: se cobra por uso a su clave (pon un tope de gasto en su consola) y recibe el código, los prompts y la salida de los comandos de esas tarjetas. Adónde van esos datos y cuánto se guardan es lo que digan las condiciones de ${name}. El planificador, las creaciones y las tareas normales siguen con Claude. Los comandos exactos, las comprobaciones y la aplicación final no cambian.`,
     buildReserveMissing: (name: string) => `El proveedor de reserva ${name} no pudo seguir: ya no está en config.json, o su fichero de clave falta, está vacío o no tiene la clave en una línea. Corrígelo en config.json o en su fichero; el build se reanuda como dice arriba.`,
+    buildReserveOff:
+      'Una reserva necesita encendidos los trabajadores gratuitos de este proyecto (el interruptor de arriba): con ellos apagados, el proyecto no manda código a terceros, así que en el umbral el build se pausa.',
+    buildReserveOffPaused: (name: string) =>
+      `El proveedor de reserva ${name} no siguió: los trabajadores gratuitos de este proyecto están apagados, así que ninguna tarjeta va a un tercero. Enciéndelos en la página del proyecto para que la reserva siga en el próximo umbral; el build se reanuda como dice arriba.`,
     buildTaskProvider: (name: string) => `con ${name}`,
     providerScrubOffTitle: 'Los comandos aprobados ven la clave del proveedor en su entorno',
     providerScrubOffBody:
       'config.json pone "providerSubprocessScrub": false, así que las rondas que van con un proveedor de reserva no piden a Claude Code que quite las credenciales de los comandos que lanza: un comando aprobado, una comprobación o un hook de esas rondas puede leer la clave del proveedor en su entorno. Es para una máquina donde la limpieza no puede funcionar (en Linux necesita bubblewrap, que un contenedor endurecido no puede usar). El fichero de la clave lo puede leer el mismo usuario de todos modos; lo que protege la clave es el tope de gasto del proveedor y, en un servidor montado como dice docs/server.md, su lista blanca de salida. Vuelve a ponerlo a true, o quítalo, donde bubblewrap funcione.',
     providersTitle: 'Proveedores de reserva',
     providersIntro:
-      'Proveedores con los que un build puede seguir en el umbral de uso, de config.json. Se escriben allí a mano, no aquí. briefstack nunca guarda sus claves: lee cada fichero de clave cuando empieza una ronda.',
+      'Proveedores con los que un build puede seguir en el umbral de uso, de config.json, en un proyecto con los trabajadores gratuitos encendidos. Se escriben allí a mano, no aquí. briefstack nunca guarda sus claves: lee cada fichero de clave cuando empieza una ronda.',
     providerModels: (model: string, small: string | undefined) => (small === undefined ? `Modelo ${model}` : `Modelo ${model} · modelo pequeño ${small}`),
     providerKeyFile: 'Fichero de la clave',
     providerCheck: 'Comprobar',
@@ -2305,8 +2319,8 @@ export const uiMessages = defineCatalogue({
     workerCodexUnavailable: 'Aún no disponible: Codex ejecuta tarjetas de un build solo a partir del hito M3, cuando esté hecha su comprobación en el contenedor del servidor.',
     freeWorkersTitle: 'Trabajadores gratuitos en este proyecto',
     freeWorkersOff:
-      'Apagado: ninguna tarjeta de los builds de este proyecto va a un trabajador gratuito. Solo un proveedor de reserva que elijas al arrancar un build, para el umbral de uso, puede llevarse entonces sus tarjetas, nunca una de una zona sensible.',
-    freeWorkersOn: 'Encendido: las tarjetas sencillas de los builds de este proyecto pueden ir a un trabajador gratuito.',
+      'Apagado: este proyecto no manda código a terceros. Ninguna tarjeta de sus builds va a un trabajador gratuito, y ningún proveedor de reserva se lleva sus tarjetas en el umbral de uso: el build se pausa ahí.',
+    freeWorkersOn: 'Encendido: las tarjetas sencillas de los builds de este proyecto pueden ir a un trabajador gratuito, y una reserva elegida al arrancar un build puede llevarse sus tarjetas en el umbral de uso, nunca una de una zona sensible.',
     freeWorkersSwitch: 'Dejar que los trabajadores gratuitos hagan tarjetas sencillas',
     freeWorkersWhere:
       'Encendido, una tarjeta que va a un trabajador gratuito envía su código, sus instrucciones y la salida de sus comandos al proveedor de ese trabajador (OpenRouter, o ChatGPT en el caso de Codex). Revisa antes sus ajustes de entrenamiento: los de privacidad de OpenRouter para los modelos gratuitos y los controles de datos de ChatGPT para Codex. La página de inicio de cada build muestra después qué trabajador lleva cada tarjeta.',

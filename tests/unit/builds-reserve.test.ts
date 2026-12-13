@@ -45,7 +45,7 @@ interface Setup {
   runner: TaskFakeRunner;
 }
 
-function setup(usage: UsageReading[], options: { providers?: ReserveProvider[] | (() => Promise<ReserveProvider[]>); checks?: TaskChecks; countRequests?: (provider: string, count: number) => void } = {}): Setup {
+function setup(usage: UsageReading[], options: { providers?: ReserveProvider[] | (() => Promise<ReserveProvider[]>); checks?: TaskChecks; countRequests?: (provider: string, count: number) => void; freeWorkers?: boolean } = {}): Setup {
   const holder: { builds?: BuildManager } = {};
   const runner = new TaskFakeRunner({ script });
   const tasks = new TaskManager({
@@ -78,8 +78,11 @@ function setup(usage: UsageReading[], options: { providers?: ReserveProvider[] |
     providers:
       typeof options.providers === 'function'
         ? options.providers
-        : async () => (options.providers as ReserveProvider[] | undefined) ?? [{ name: 'deepseek', baseUrl: 'https://api.deepseek.invalid/anthropic', model: 'big-model', keyFile }],
+        : // Two cards at once: with the switch on (phase 13), a provider's `maxCards` holds for the reserve's cards too.
+          async () => (options.providers as ReserveProvider[] | undefined) ?? [{ name: 'deepseek', baseUrl: 'https://api.deepseek.invalid/anthropic', model: 'big-model', keyFile, maxCards: 2 }],
     ...(options.countRequests === undefined ? {} : { countRequests: options.countRequests }),
+    // One switch (phase 13, the user's decision of 2026-12-13): a reserve needs the project's free workers on.
+    freeWorkers: async () => options.freeWorkers ?? true,
   });
   holder.builds = builds;
   return { builds, tasks, runner };

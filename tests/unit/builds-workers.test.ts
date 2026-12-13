@@ -29,7 +29,16 @@ const KEY = ['worker', 'key', 'k'.repeat(24)].join('-');
 const script: TaskFakeScript = (_round, prompt) => {
   const file = /^WRITE (\S+)$/m.exec(prompt)?.[1] ?? 'OUT.md';
   const wait = Number(/^WAIT (\d+)$/m.exec(prompt)?.[1] ?? '0');
-  return { steps: [...(wait > 0 ? [{ kind: 'wait' as const, ms: wait }] : []), { kind: 'write', file, content: `${file}\n` }, { kind: 'end', summary: 'Done.' }] };
+  // `DENY`: a command the build did not approve, so the round is denied and a fix round follows (unless it is one).
+  const deny = /^DENY$/m.test(prompt) && !prompt.includes('This is fix round');
+  return {
+    steps: [
+      ...(wait > 0 ? [{ kind: 'wait' as const, ms: wait }] : []),
+      ...(deny ? [{ kind: 'shell' as const, command: 'curl https://example.invalid' }] : []),
+      { kind: 'write', file, content: `${file}\n` },
+      { kind: 'end', summary: 'Done.' },
+    ],
+  };
 };
 const card = (title: string, file: string, kind: 'simple' | 'normal', wait = 0): QueueItem => ({
   title,
@@ -118,6 +127,15 @@ const startOf = (overrides: Partial<BuildStartInput> = {}): BuildStartInput => (
  * `openrouter` and in all, read every few milliseconds until no build runs:
  * what the scheduler decided, whatever a worktree or a round takes.
  */
+/** Waits until `check` holds, a few milliseconds apart, at most 20 seconds. */
+async function waitFor(check: () => Promise<boolean>): Promise<void> {
+  const end = Date.now() + 20_000;
+  while (!(await check())) {
+    if (Date.now() > end) throw new Error('timed out');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
 async function peaks(s: Setup, ids: readonly string[]): Promise<{ provider: number; all: number }> {
   let provider = 0;
   let all = 0;
@@ -368,23 +386,85 @@ describe('a provider\'s most cards at once over the server', SLOW, () => {
 });
 
 describe('at the usage threshold with a reserve', SLOW, () => {
-  // As in 1.4.x: a build started with the switch off uses the reserve unlimited but by its slots (not maxCards).
-  it('with the project\'s switch off, the reserve takes as many cards as the slots allow', async () => {
+  // One switch (the user's decision of 2026-12-13): with the project's free workers off there is no reserve.
+  it('with the project\'s switch off, a start with a reserve is refused', async () => {
     const s = setup({ usage: [OVER, OVER] });
     s.switch.on = false;
+    try {
+      const id = await planned(s);
+      await expect(s.builds.start(id, startOf({ tasks: [card('One', 'docs/A.md', 'normal')], limit: 1, reserve: 'openrouter' }))).rejects.toMatchObject({
+        code: 'build.invalidStart',
+        params: { items: [{ key: 'reserveOff' }] },
+      });
+      expect((await s.builds.get(id)).state).toBe('planned');
+      expect(s.runner.started).toHaveLength(0);
+    } finally {
+      await close(s);
+    }
+  });
+
+  it('with the switch turned off after the start, the build pauses at the threshold instead of going on with the reserve', async () => {
+    const s = setup({ usage: [LOW, OVER] });
+    try {
+      const id = await planned(s);
+      await s.builds.start(id, startOf({ tasks: [card('One', 'docs/A.md', 'normal', 300), card('Two', 'docs/B.md', 'normal')], limit: 2, reserve: 'openrouter' }));
+      // The first card starts below the threshold, on Claude; the switch goes off while it runs.
+      await waitFor(async () => (await s.builds.get(id)).tasks[0]?.state === 'running');
+      s.switch.on = false;
+      await s.builds.idle(id);
+      const paused = await s.builds.get(id);
+      expect(paused.state).toBe('paused');
+      expect(paused.pause).toMatchObject({ reason: 'usage', reserveOff: true });
+      expect(paused.pause?.reserveMissing).toBeUndefined();
+      expect(paused.tasks.map((task) => [task.state, task.provider ?? null])).toEqual([
+        ['applied', null],
+        ['queued', null],
+      ]);
+      expect(s.runner.started.map((round) => round.provider?.name ?? null)).toEqual([null]);
+    } finally {
+      await close(s);
+    }
+  });
+
+  it('a card at work on the reserve sends nothing more there once the switch goes off: no fix round on it, the card back in the queue', async () => {
+    const s = setup({ usage: Array.from({ length: 50 }, () => OVER) });
+    try {
+      const id = await planned(s);
+      const denied: QueueItem = { ...card('One', 'docs/A.md', 'normal', 600), instruction: 'WAIT 600\nDENY\nWRITE docs/A.md' };
+      await s.builds.start(id, startOf({ tasks: [denied], limit: 1, fixRounds: 1, reserve: 'openrouter' }));
+      await waitFor(async () => (await s.builds.get(id)).tasks[0]?.state === 'running');
+      s.switch.on = false;
+      await s.builds.idle(id);
+      const paused = await s.builds.get(id);
+      // Its first round ran on the reserve; its fix round did not, there or anywhere: over the threshold with the
+      // switch off, the build pauses, and the card waits in the queue, from scratch.
+      expect(s.runner.started.map((round) => round.provider?.name ?? null)).toEqual(['openrouter']);
+      expect(paused.state).toBe('paused');
+      expect(paused.pause).toMatchObject({ reason: 'usage', reserveOff: true });
+      expect(paused.tasks[0]).toMatchObject({ state: 'queued' });
+      expect(paused.tasks[0]?.provider).toBeUndefined();
+      expect(paused.tasks[0]?.taskId).toBeUndefined();
+    } finally {
+      await close(s);
+    }
+  });
+
+  it('with the switch on, the reserve takes the cards at the threshold, within its most cards at once', async () => {
+    // Over the threshold at every reading: the second card waits for the reserve's one slot, not for Claude.
+    const s = setup({ usage: Array.from({ length: 50 }, () => OVER) });
     try {
       const id = await planned(s);
       await s.builds.start(id, startOf({ tasks: [card('One', 'docs/A.md', 'normal', 1500), card('Two', 'docs/B.md', 'normal', 1500)], limit: 2, slots: 2, reserve: 'openrouter' }));
       const seen = peaks(s, [id]);
       await s.builds.idle(id);
       const done = await s.builds.get(id);
-      expect(done.settings?.freeWorkers).toBeUndefined();
+      expect(done.settings?.freeWorkers).toBe(true);
       expect(done.tasks.map((task) => [task.state, task.provider ?? null])).toEqual([
         ['applied', 'openrouter'],
         ['applied', 'openrouter'],
       ]);
-      // Both on the reserve at once: maxCards (1 by default) does not hold for a build started with the switch off.
-      expect((await seen).provider).toBe(2);
+      // maxCards (1 by default) holds for the reserve's cards too, the switch being on.
+      expect((await seen).provider).toBe(1);
     } finally {
       await close(s);
     }

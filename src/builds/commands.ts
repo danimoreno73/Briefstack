@@ -118,7 +118,9 @@ export type StartIssue =
   /** Phase 13: Codex, which runs no card before M3. */
   | { key: 'workerUnavailable'; n: number }
   /** Phase 13: a provider `config.json` does not have. */
-  | { key: 'workerUnknown'; n: number };
+  | { key: 'workerUnknown'; n: number }
+  /** Phase 13: a reserve with the project's free workers off (the user's decision of 2026-12-13: one switch). */
+  | { key: 'reserveOff' };
 
 export function startIssueText(issue: StartIssue): string {
   switch (issue.key) {
@@ -160,6 +162,8 @@ export function startIssueText(issue: StartIssue): string {
       return `task ${issue.n}: Codex is not available as a worker yet`;
     case 'workerUnknown':
       return `task ${issue.n}: that provider is not in config.json`;
+    case 'reserveOff':
+      return 'a reserve at the usage threshold needs the project\'s free workers on: with them off, no card is sent to a third party';
   }
 }
 

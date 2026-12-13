@@ -537,6 +537,11 @@ export class BuildManager {
     // sent, checked again here whatever the page showed (the user's decision of 2026-12-12).
     const sensitive = this.sensitivityOf(input.tasks, await this.projectFiles(start.dir, start.head), record.plan?.tasks);
     const freeWorkers = await this.freeWorkersOn(record.project);
+    // One switch (the user's decision of 2026-12-13): with the project's free workers off, no reserve either.
+    if (input.reserve !== undefined && !freeWorkers) {
+      const items: StartIssue[] = [{ key: 'reserveOff' }];
+      throw new BriefstackError('build.invalidStart', { issues: items.map(startIssueText), items });
+    }
     const workerItems = workerIssues(
       input.tasks.map((task, i) => ({ kind: task.kind, sensitive: sensitive[i] })),
       input.workers,
@@ -1217,17 +1222,20 @@ export class BuildManager {
    * Where a card runs in this pass (phase 13, M2), or `undefined` when it
    * cannot start now:
    * - assigned to a provider, with the project's free workers still on: that
-   *   provider, while its most cards at once (a build started with free
-   *   workers on) leaves room; its name alone when it left config.json;
+   *   provider, while its most cards at once leaves room; its name alone
+   *   when it left config.json;
    * - otherwise Claude; over the threshold with a reserve, the reserve,
    *   unless the card is sensitive (it waits for Claude), and within the
-   *   reserve's most cards at once when free workers were on at the start.
+   *   reserve's most cards at once.
    * A card the user moved to a provider whose switch went off since runs on
    * Claude: the switch is the user's consent to send that project's code out.
+   * Since one switch gates the reserve too (the user's decision of
+   * 2026-12-13), a provider's most cards at once holds for every build's
+   * cards on it, a build started before included: the rate limit is the
+   * account's.
    */
   private placeCard(record: BuildRecord, task: BuildTask, context: { providers: readonly ReserveProvider[]; freeWorkers: boolean; reserve?: ReserveProvider }, load: Map<string, number>): Placement | undefined {
-    const capped = record.settings?.freeWorkers === true;
-    const room = (provider: ReserveProvider): boolean => !capped || (load.get(provider.name) ?? 0) < workerLimitsOf(provider).maxCards;
+    const room = (provider: ReserveProvider): boolean => (load.get(provider.name) ?? 0) < workerLimitsOf(provider).maxCards;
     const worker = task.worker;
     if (worker?.kind === 'provider' && context.freeWorkers) {
       const provider = context.providers.find((entry) => entry.name === worker.name);
@@ -1358,16 +1366,22 @@ export class BuildManager {
     // Phase 12 (PLAN-phase-12 §1, 11): over a threshold, a build started with a reserve goes on with it, when its key
     // file is there now. A failed reading still pauses: unknown is not "over".
     let reserveMissing: string | undefined;
+    let reserveOff = false;
     const reserveName = record.settings?.reserve;
     if (decision.reason === 'usage' && reserveName !== undefined) {
-      const provider = ((await this.options.providers?.().catch(() => [])) ?? []).find((entry) => entry.name === reserveName);
-      // The same rule as the round's (review of M4, 5): a key file the round would refuse pauses the build here
-      // instead of failing its cards. The key read is dropped at once; the round reads it again when it starts.
-      if (provider !== undefined && (await readProviderKey(provider).then(() => true, () => false))) return { reserve: provider, decision };
-      reserveMissing = reserveName;
+      // One switch (the user's decision of 2026-12-13): read at each threshold, so a project whose free workers went off
+      // since the start sends no card to the reserve; the build does what it does without one, it pauses.
+      if (!(await this.freeWorkersOn(record.project))) reserveOff = true;
+      else {
+        const provider = ((await this.options.providers?.().catch(() => [])) ?? []).find((entry) => entry.name === reserveName);
+        // The same rule as the round's (review of M4, 5): a key file the round would refuse pauses the build here
+        // instead of failing its cards. The key read is dropped at once; the round reads it again when it starts.
+        if (provider !== undefined && (await readProviderKey(provider).then(() => true, () => false))) return { reserve: provider, decision };
+        reserveMissing = reserveName;
+      }
     }
     if (l.running.size > 0) return 'wait';
-    await this.pauseForUsage(l, record, decision, reserveMissing);
+    await this.pauseForUsage(l, record, decision, { ...(reserveMissing === undefined ? {} : { reserveMissing }), ...(reserveOff ? { reserveOff } : {}) });
     return 'paused';
   }
 
@@ -1378,7 +1392,8 @@ export class BuildManager {
    * start, and they wait for Claude. A cancel, a stop or the user's own pause
    * that came meanwhile wins. `true`: the loop stops here.
    */
-  private async pauseForUsage(l: Live, record: BuildRecord, decision: UsagePause, reserveMissing?: string): Promise<true> {
+  private async pauseForUsage(l: Live, record: BuildRecord, decision: UsagePause, reserve: { reserveMissing?: string; reserveOff?: boolean } = {}): Promise<true> {
+    const { reserveMissing, reserveOff } = reserve;
     await this.serial(l, async () => {
       const fresh = await this.load(record.id);
       // A cancel or a stop that came during the reading wins: no pause, no timer (review of M4, B1).
@@ -1399,6 +1414,7 @@ export class BuildManager {
           ...(decision.fiveHour === undefined ? {} : { fiveHour: decision.fiveHour }),
           ...(decision.sevenDay === undefined ? {} : { sevenDay: decision.sevenDay }),
           ...(reserveMissing === undefined ? {} : { reserveMissing }),
+          ...(reserveOff === true ? { reserveOff: true as const } : {}),
         },
         updatedAt: this.now().toISOString(),
       });
@@ -1534,7 +1550,41 @@ export class BuildManager {
         if (task !== undefined) delete task.taskId;
         return next;
       });
+      // A redo is a new attempt: on a provider, only while the project's free workers are still on.
+      if (await this.offProvider(record, n, card, provider?.name)) return;
     }
+  }
+
+  /**
+   * A card at work on a provider (phase 12's reserve or a free worker)
+   * whose project's free workers went off since (the user's decision of
+   * 2026-12-13: then the project sends no code to a third party), read
+   * before each fix round and redo: it sends nothing more there. Its task is
+   * discarded and it goes back to the queue, where the scheduler starts it
+   * on Claude from scratch, or pauses at the threshold. `true` when the card
+   * was handled so (the caller ends), `false` to go on.
+   */
+  private async offProvider(record: BuildRecord, n: number, card: RunningCard, providerName: string | undefined): Promise<boolean> {
+    if (providerName === undefined || (await this.freeWorkersOn(record.project))) return false;
+    const l = this.liveOf(record.id);
+    const previous = card.taskId;
+    try {
+      if (previous !== undefined) await this.options.tasks.discardForBuild(previous);
+    } catch (error) {
+      if (!this.stopping) await this.updateTask(record.id, n, { state: 'waiting', reason: 'roundFailed', detail: await this.message(error) });
+      return true;
+    }
+    delete card.taskId;
+    await this.edit(l, record.id, (fresh) => {
+      const next = this.withTask(fresh, n, { state: 'queued' });
+      const task = next.tasks[n - 1];
+      if (task !== undefined) {
+        delete task.taskId;
+        delete task.provider;
+      }
+      return next;
+    });
+    return true;
   }
 
   /**
@@ -1640,6 +1690,8 @@ export class BuildManager {
         await this.updateTask(record.id, n, { state: 'waiting', reason });
         return 'done';
       }
+      // A fix round on a provider only while the project's free workers are still on (the user's decision of 2026-12-13).
+      if (await this.offProvider(record, n, card, providerName)) return 'done';
       fixesLeft -= 1;
       const failures = failureText({ checks: task.checks ?? [], denied, validations: task.validations ?? [] });
       denied.length = 0;

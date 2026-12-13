@@ -46,6 +46,10 @@ test.describe('a build with a reserve provider', () => {
     await page.getByTestId('build-no-checks-confirm').check();
     await expect(page.getByTestId('build-reserve')).toHaveValue('');
     await expect(page.getByTestId('build-reserve-warning')).toHaveCount(0);
+    // One switch (phase 13): the reserve is offered once the project's free workers are on.
+    await expect(page.getByTestId('build-reserve')).toBeDisabled(SLOW);
+    await page.getByTestId('free-workers-switch').check();
+    await expect(page.getByTestId('build-reserve')).toBeEnabled(SLOW);
     await page.getByTestId('build-reserve').selectOption('fake-reserve');
     await expect(page.getByTestId('build-reserve-warning')).toContainText('is billed per use to its key');
     await expect(page.getByTestId('build-reserve-warning')).toContainText('it receives the code, the prompts and the command output');
@@ -59,7 +63,7 @@ test.describe('a build with a reserve provider', () => {
     await expect(rows.nth(0).getByTestId('build-task-provider')).toHaveText('on fake-reserve');
     await expect(rows.nth(1).getByTestId('build-task-provider')).toHaveCount(0);
     expect(await page.content()).not.toContain(E2E_RESERVE_KEY);
-    await expect(page.getByTestId('build-board-reserve')).toHaveText('At the usage threshold it goes on with the reserve provider fake-reserve.');
+    await expect(page.getByTestId('build-board-reserve')).toHaveText('At the usage threshold it goes on with the reserve provider fake-reserve, while this project\'s free workers are on; otherwise it pauses.');
     // The build's API answer holds the provider's name, never its key (review of M4, I3).
     const id = decodeURIComponent(new URL(page.url()).hash.replace(/^#\/builds\//, ''));
     const answer = await fetch(`http://127.0.0.1:${app.server.port}/api/builds/${encodeURIComponent(id)}`, { headers: { 'x-briefstack-token': app.server.token } });
@@ -101,9 +105,83 @@ test.describe('a build with a reserve provider', () => {
     await page.getByTestId('build-implement').click();
     await expect(page.getByTestId('build-start-form')).toBeVisible(SLOW);
     await expect(page.getByTestId('build-reserve-scrub-off')).toHaveCount(0);
+    await page.getByTestId('free-workers-switch').check();
+    await expect(page.getByTestId('build-reserve')).toBeEnabled(SLOW);
     await page.getByTestId('build-reserve').selectOption('fake-reserve');
     await expect(page.getByTestId('build-reserve-scrub-off')).toContainText('can read the provider\'s key from its environment');
     expect(await page.content()).not.toContain(E2E_RESERVE_KEY);
+  });
+});
+
+// Phase 13, one switch (the user's decision of 2026-12-13): with the project's free workers off there is no reserve.
+test.describe('a reserve with the project\'s free workers off', () => {
+  test.use({ appOptions: { taskScript: byTitle, reserveProvider: true, buildPlan: PLAN } });
+
+  test('the start page does not offer it and says why, and the server refuses it', async ({ page, app }) => {
+    await codeProject(app, 'garden', 'Garden', { 'docs/BRIEF.md': BRIEF });
+    await goTo(page, app, '#/projects/garden');
+    await page.getByTestId('build-implement').click();
+    const form = page.getByTestId('build-start-form');
+    await expect(form).toBeVisible(SLOW);
+    await expect(form.getByTestId('build-workers-off')).toBeVisible(SLOW);
+    await expect(form.getByTestId('build-reserve')).toBeDisabled();
+    await expect(form.getByTestId('build-reserve')).toHaveValue('');
+    await expect(form.getByTestId('build-reserve-off-note')).toContainText('the project sends no code to a third party, so at the threshold the build pauses');
+    await expect(form.getByTestId('build-reserve-warning')).toHaveCount(0);
+    const id = decodeURIComponent(new URL(page.url()).hash.replace(/^#\/builds\//, ''));
+    const answer = await fetch(`http://127.0.0.1:${app.server.port}/api/builds/${encodeURIComponent(id)}/start`, {
+      method: 'POST',
+      headers: { 'x-briefstack-token': app.server.token, 'content-type': 'application/json', origin: `http://127.0.0.1:${app.server.port}` },
+      body: JSON.stringify({ tasks: PLAN.tasks, limit: 2, commands: ['npm test'], checks: [], noChecks: true, fixRounds: 0, thresholds: { fiveHour: 80, week: 90 }, confirm: true, reserve: 'fake-reserve' }),
+    });
+    expect(answer.status).toBe(400);
+    expect(await answer.json()).toMatchObject({ code: 'build.invalidStart', params: { items: [{ key: 'reserveOff' }] } });
+    // Turned on, the reserve is offered again.
+    await form.getByTestId('free-workers-switch').check();
+    await expect(form.getByTestId('build-reserve')).toBeEnabled(SLOW);
+    await expect(form.getByTestId('build-reserve-off-note')).toHaveCount(0);
+    // Chosen, then the switch turned off again: the choice is dropped, so the start sends no reserve.
+    await form.getByTestId('build-reserve').selectOption('fake-reserve');
+    await form.getByTestId('free-workers-switch').uncheck();
+    await expect(form.getByTestId('build-reserve')).toBeDisabled(SLOW);
+    await expect(form.getByTestId('build-reserve')).toHaveValue('');
+    await expect(form.getByTestId('build-reserve-warning')).toHaveCount(0);
+  });
+});
+
+// Notes takes a few seconds, so the switch can be turned off while it runs on the reserve.
+const slowNotes: TaskFakeScript = (round, prompt) => {
+  const steps = byTitle(round, prompt)?.steps ?? [];
+  return { steps: prompt.includes('The task: Notes') ? [{ kind: 'wait', ms: 4000 }, ...steps] : steps };
+};
+
+test.describe('a reserve whose project\'s free workers go off during the build', () => {
+  // Every reading is over the 5-hour threshold: Notes starts on the reserve; at Summary's threshold the switch is off.
+  const over = { kind: 'ok' as const, fiveHour: 95, sevenDay: 10 };
+  test.use({ appOptions: { taskScript: slowNotes, reserveProvider: true, buildPlan: PLAN, buildUsage: [over, over, over, over, over, over] } });
+
+  test('the build pauses at the next threshold and its page says the switch was off', async ({ page, app }) => {
+    await codeProject(app, 'garden', 'Garden', { 'docs/BRIEF.md': BRIEF });
+    await goTo(page, app, '#/projects/garden');
+    await page.getByTestId('build-implement').click();
+    await expect(page.getByTestId('build-start-form')).toBeVisible(SLOW);
+    await page.getByTestId('build-no-checks-confirm').check();
+    await page.getByTestId('free-workers-switch').check();
+    await expect(page.getByTestId('build-reserve')).toBeEnabled(SLOW);
+    await page.getByTestId('build-reserve').selectOption('fake-reserve');
+    await page.getByTestId('build-start').click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Start the build' }).click();
+    await expect(page.getByTestId('build-task-state').first()).toHaveText('Running', SLOW);
+    const off = await fetch(`http://127.0.0.1:${app.server.port}/api/projects/garden/free-workers`, {
+      method: 'PUT',
+      headers: { 'x-briefstack-token': app.server.token, 'content-type': 'application/json', origin: `http://127.0.0.1:${app.server.port}` },
+      body: JSON.stringify({ on: false }),
+    });
+    expect(off.status).toBe(200);
+    await expect(page.getByTestId('build-state')).toHaveText('Paused', SLOW);
+    await expect(page.getByTestId('build-reserve-off')).toContainText('fake-reserve', SLOW);
+    await expect(page.getByTestId('build-task-state')).toHaveText(['Applied', 'Queued']);
+    expect(app.taskRunner.started.map((round) => round.provider?.name ?? 'claude')).toEqual(['fake-reserve']);
   });
 });
 

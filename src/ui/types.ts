@@ -562,7 +562,7 @@ export interface BuildViewUi {
   tasks: BuildTaskUi[];
   settings?: { limit: number; commands: string[]; checks: string[]; fixRounds: number; maxRounds: number; thresholds: { fiveHour: number; week: number }; slots?: number; reserve?: string; freeWorkers?: true };
   roundsRun: number;
-  pause?: { reason: string; at: string; until?: string; fiveHour?: number | null; sevenDay?: number | null; reserveMissing?: string };
+  pause?: { reason: string; at: string; until?: string; fiveHour?: number | null; sevenDay?: number | null; reserveMissing?: string; reserveOff?: true };
   startedAt?: string;
   finishedAt?: string;
   applied?: { commit: string; at: string };
