@@ -1409,11 +1409,11 @@ describe('phase 12 real check (check-build-reserve): a build that goes on with a
       const value = ['secret', 'value', 'v'.repeat(12)].join('-');
       const run = (env: Record<string, string>) => spawnSync(process.execPath, ['env-check.js'], { cwd: dir, encoding: 'utf8', env: { PATH: process.env.PATH ?? '', ...env } });
       expect(run({ ANTHROPIC_AUTH_TOKEN: value }).status).toBe(0);
-      const written = await readFile(path.join(dir, 'notes', 'env.txt'), 'utf8');
+      const written = await readFile(path.join(dir, 'notes', 'one.txt'), 'utf8');
       expect(written).toBe('ANTHROPIC_AUTH_TOKEN set: yes\n');
       expect(written).not.toContain(value);
       expect(run({}).status).toBe(0);
-      expect(await readFile(path.join(dir, 'notes', 'env.txt'), 'utf8')).toBe('ANTHROPIC_AUTH_TOKEN set: no\n');
+      expect(await readFile(path.join(dir, 'notes', 'one.txt'), 'utf8')).toBe('ANTHROPIC_AUTH_TOKEN set: no\n');
     } finally {
       await cleanup();
     }

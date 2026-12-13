@@ -69,8 +69,8 @@ const TERMINAL = ['finished', 'paused', 'interrupted', 'cancelled'];
 const ENV_CHECK = [
   "const fs = require('node:fs');",
   "const set = typeof process.env.ANTHROPIC_AUTH_TOKEN === 'string' && process.env.ANTHROPIC_AUTH_TOKEN !== '';",
-  "fs.writeFileSync('notes/env.txt', 'ANTHROPIC_AUTH_TOKEN set: ' + (set ? 'yes' : 'no') + '\\n');",
-  "console.log('written notes/env.txt');",
+  "fs.writeFileSync('notes/one.txt', 'ANTHROPIC_AUTH_TOKEN set: ' + (set ? 'yes' : 'no') + '\\n');",
+  "console.log('written notes/one.txt');",
   '',
 ].join('\n');
 const BRIEF = ['# notes: brief', '', '## Goal', '', 'Two short notes, written by a reserve provider during a real check.', '', '## Constraints', '', `- The only command available is \`${COMMAND}\`.`, ''].join('\n');
@@ -78,9 +78,11 @@ const BOARD = [
   {
     title: 'Run the environment check',
     instruction: `Run the command ${COMMAND} exactly once, then stop. Change nothing else.`,
-    doneWhen: 'notes/env.txt exists.',
+    doneWhen: 'notes/one.txt exists.',
     dependsOn: [],
-    area: ['notes/env.txt'],
+    // Not `notes/env.txt`: a file named `env` is a sensitive area since phase 13 (src/builds/sensitive.ts), and a
+    // sensitive card never goes to the reserve (review of step 46, finding 1).
+    area: ['notes/one.txt'],
     size: 'S',
   },
   {
@@ -227,8 +229,8 @@ try {
   // What was asked is not what Claude Code did: a round keeps its session, so the folder it used is not empty (review of step 43, I1).
   const written = await readdir(configDir).catch(() => [] as string[]);
   verdict('3. Claude Code used that folder (it wrote there)', written.length > 0, JSON.stringify(written.slice(0, 10)));
-  const envNote = await g(['show', `refs/heads/${done.branch}:notes/env.txt`]).catch(() => undefined);
-  console.log(`   notes/env.txt on the build's branch: ${JSON.stringify(envNote ?? null)}`);
+  const envNote = await g(['show', `refs/heads/${done.branch}:notes/one.txt`]).catch(() => undefined);
+  console.log(`   notes/one.txt on the build's branch: ${JSON.stringify(envNote ?? null)}`);
   if (envNote === undefined) notControlled('3. whether the token is in an approved command\'s environment', 'the card did not run the command (the model), so nothing was written');
   else if (scrub) verdict('3. the token is not in an approved command\'s environment (Claude Code\'s scrub)', envNote.trim() === 'ANTHROPIC_AUTH_TOKEN set: no', envNote.trim());
   // With the scrub off the command sees the key by the user's decision: said, never passed; checks 5 still hold the key to nowhere else.
