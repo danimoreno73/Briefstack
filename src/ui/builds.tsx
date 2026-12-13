@@ -6,7 +6,7 @@ import { formatCount } from './codexData.js';
 import { Diff } from './improve.js';
 import { describeError } from './errors.js';
 import { formatWhen } from './format.js';
-import { useApp, useDocumentTitle, useLoad, useSend } from './hooks.js';
+import { useApp, useDocumentTitle, useLoad, useSend, type AppContext } from './hooks.js';
 import { ConfirmModal, ErrorNote, LoadState, Note, UsageWarningModal, usageWarningIn } from './kit.js';
 import { routeHash } from './route.js';
 import { FreeWorkersSwitch } from './workers.js';
@@ -166,6 +166,25 @@ function ranElsewhere(task: BuildTaskUi, claude: string): string | undefined {
   if (task.state === 'queued' || (task.taskId === undefined && task.provider === undefined)) return undefined;
   const ran = task.provider ?? claude;
   return ran === workerName(task.worker, claude) ? undefined : ran;
+}
+
+/**
+ * What a card says of its worker beyond the approved one (phase 13): that it
+ * left its free worker for Claude and why (M4: "<worker> exhausted → Claude"),
+ * that its worker's rate limit is being waited out, or where it ran when that
+ * was elsewhere. Empty when there is nothing to add; otherwise it starts with
+ * a separator.
+ */
+function workerNote(task: BuildTaskUi, t: AppContext['t'], lang: AppContext['lang']): string {
+  const parts: string[] = [];
+  if (task.moved !== undefined) parts.push(t.buildCardMoved(task.moved.from, task.moved.reason, task.moved.until === undefined ? undefined : formatWhen(task.moved.until, lang)));
+  // Waiting out the first rate limit: still on its worker (`provider` kept). Without it (the switch went off meanwhile,
+  // or a restart) the card goes to Claude, and "trying again" would be false (review of part 2, minor 8).
+  else if (task.rateLimits !== undefined && task.state === 'queued' && task.worker?.kind === 'provider' && task.provider === task.worker.name) parts.push(t.buildCardRateLimited(task.worker.name));
+  const ran = ranElsewhere(task, t.buildWorkerClaude);
+  // A moved card runs on Claude: said once by the move; on the reserve, where it ran is said too.
+  if (ran !== undefined && !(task.moved !== undefined && ran === t.buildWorkerClaude)) parts.push(t.buildCardRanOn(ran));
+  return parts.map((part) => ` · ${part}`).join('');
 }
 
 /** A worker as the start page's select holds it (phase 13): `claude`, `codex` or `provider:<name>`. */
@@ -634,7 +653,7 @@ function Progress({ build }: { build: BuildViewUi }) {
                   <span class="t-small muted" data-testid="build-task-worker">
                     {' '}
                     · {t.buildCardWorker(workerName(task.worker, t.buildWorkerClaude))}
-                    {ranElsewhere(task, t.buildWorkerClaude) !== undefined && ` · ${t.buildCardRanOn(ranElsewhere(task, t.buildWorkerClaude) ?? '')}`}
+                    {workerNote(task, t, lang)}
                   </span>
                 </td>
                 <td role="cell" data-label={t.buildColState} data-testid="build-task-state">{t.buildTaskState(task.state)}</td>
@@ -750,7 +769,7 @@ function Board({ build }: { build: BuildViewUi }) {
                     {/* Phase 13, M2: who runs it, as approved at the start; a sensitive card says why it is on Claude. */}
                     <p class="t-small" data-testid="build-card-worker">
                       {task.sensitive !== undefined ? t.buildCardSensitive(t.buildSensitive(task.sensitive)) : t.buildCardWorker(workerName(task.worker, t.buildWorkerClaude))}
-                      {ranElsewhere(task, t.buildWorkerClaude) !== undefined && ` · ${t.buildCardRanOn(ranElsewhere(task, t.buildWorkerClaude) ?? '')}`}
+                      {workerNote(task, t, lang)}
                     </p>
                     {task.redo !== undefined && (
                       <p class="t-small" data-testid="build-card-redo">

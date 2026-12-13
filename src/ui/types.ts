@@ -534,6 +534,12 @@ export interface BuildTaskUi extends QueueItemUi {
   worker?: CardWorkerUi;
   /** Why the fixed rule keeps it on Claude (phase 13). */
   sensitive?: SensitiveKindUi;
+  /** It left its free worker for Claude (phase 13, M4): from which, why, and until when the worker is exhausted. */
+  moved?: { from: string; reason: 'budget' | 'exhausted'; until?: string };
+  /** Its free worker's rate limits on it (phase 13, M4): the second moves it to Claude. */
+  rateLimits?: number;
+  /** The requests its free worker used for it (phase 13, M4). */
+  freeRequests?: number;
   /** Its last join (phase 11). */
   join?: { outcome: 'applied' | 'conflict' | 'checksFailed'; merged: boolean; files?: string[]; checks?: { command: string; exitCode: number | null; timedOut: boolean }[] };
   /** What the server adds from the task itself (M5): its state, checks and Codex calls (tokens as Codex counts them). */
@@ -612,13 +618,27 @@ export type CardWorkerUi = { kind: 'claude' } | { kind: 'provider'; name: string
 export interface RoutingUi {
   freeWorkers: boolean;
   cards: { sensitive?: SensitiveKindUi; worker: CardWorkerUi }[];
-  providers: { name: string; model: string; maxCards: number; dailyRequests: number; left: number }[];
+  providers: { name: string; model: string; maxCards: number; dailyRequests: number; left: number; perCard?: number; exhaustedUntil?: string }[];
 }
 
 /** `GET /api/workers` (phase 13): each free worker's limits and use today, no key. */
 export interface WorkersUi {
   day: string;
-  providers: { kind: 'provider'; name: string; model: string; maxCards: number; dailyRequests: number; usedToday: number; left: number }[];
+  providers: {
+    kind: 'provider';
+    name: string;
+    model: string;
+    maxCards: number;
+    dailyRequests: number;
+    usedToday: number;
+    left: number;
+    /** Requests a card needs to start there (phase 13, M4): 20 until a card was measured, then the mean with a margin. */
+    perCard: number;
+    /** The cards measured for that mean. */
+    cards: number;
+    /** Exhausted until then (ISO), after a second rate limit (phase 13, M4). */
+    exhaustedUntil?: string;
+  }[];
   codex: { kind: 'codex'; enabled: boolean; maxCards: number; dailyRequests?: number; usedToday: number; available: false };
 }
 

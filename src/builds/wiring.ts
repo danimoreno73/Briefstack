@@ -4,7 +4,7 @@ import { PACKAGE_ROOT } from '../packageRoot.js';
 import type { TaskManager } from '../tasks/manager.js';
 import { activeWorkProfile } from '../tasks/wiring.js';
 import { loadUsageContext } from '../usage/index.js';
-import { freeWorkersOn, providerRequestCounter, requestsToday } from '../workers/store.js';
+import { freeWorkersOn, markExhausted, providerKey, providerRequestCounter, recordCard, requestsToday, workerStates } from '../workers/store.js';
 import { configThresholds } from '../usage/warning.js';
 import { BuildManager } from './manager.js';
 import { SdkBuildPlanner, type BuildPlanner } from './planner.js';
@@ -22,6 +22,8 @@ export interface WebBuildOptions {
   usage?: (() => Promise<UsageReading>) | null | undefined;
   /** The creations side of the shared limit and of the folder rule. */
   creations?: { activeIds(): readonly string[]; folderHolder(dir: string): string | undefined | Promise<string | undefined> } | undefined;
+  /** How long a card waits after a free worker's first rate limit (phase 13, M4); one minute by default, the e2e tests shorten it. */
+  rateLimitWaitMs?: number | undefined;
 }
 
 /** The build manager `briefstack web` gives the server: builds under `<home>/builds`, the task manager it drives, the profile and the limit read at each start. */
@@ -52,6 +54,14 @@ export async function createWebBuilds(options: WebBuildOptions): Promise<BuildMa
       const used = await requestsToday(paths.home, new Date());
       return new Map([...used].flatMap(([key, count]) => (key.startsWith('provider:') ? [[key.slice('provider:'.length), count] as const] : [])));
     },
+    // Phase 13, M4: each free worker's budget and exhaustion, in the same file as its counters.
+    workerStates: async (now) => {
+      const states = await workerStates(paths.home, now);
+      return new Map([...states].flatMap(([key, state]) => (key.startsWith('provider:') ? [[key.slice('provider:'.length), state] as const] : [])));
+    },
+    markExhausted: (provider, until) => markExhausted(paths.home, providerKey(provider), until),
+    recordCard: (provider, requests) => recordCard(paths.home, providerKey(provider), requests),
+    ...(options.rateLimitWaitMs === undefined ? {} : { rateLimitWaitMs: options.rateLimitWaitMs }),
     pathEnv,
     ...(usage === undefined ? {} : { usage }),
     ...(options.creations === undefined

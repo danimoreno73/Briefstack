@@ -30,6 +30,14 @@ describe('proposeWorkers', () => {
     expect(proposeWorkers([{ kind: 'simple' }], { freeWorkers: true, providers: [] })).toEqual([claude]);
   });
 
+  it('counts whole cards with the measured requests a card needs, and gives an exhausted provider none (phase 13, M4)', () => {
+    const three = [{ kind: 'simple' }, { kind: 'simple' }, { kind: 'simple' }] as const;
+    // 18 left at 6 a card: three whole cards, where the assumed 20 would give none.
+    expect(proposeWorkers(three, { freeWorkers: true, providers: [{ name: 'openrouter', left: 18, perCard: 6 }] })).toEqual([on('openrouter'), on('openrouter'), on('openrouter')]);
+    expect(proposeWorkers(three, { freeWorkers: true, providers: [{ name: 'openrouter', left: 17, perCard: 6 }] })).toEqual([on('openrouter'), on('openrouter'), claude]);
+    expect(proposeWorkers(three, { freeWorkers: true, providers: [{ name: 'openrouter', left: 50, exhausted: true }] })).toEqual([claude, claude, claude]);
+  });
+
   it('spreads cards over providers, the one with most room first, then in config order', () => {
     const two = [
       { name: 'a', left: 40 },

@@ -56,7 +56,8 @@ test.describe('a build with free workers', () => {
     // Codex is listed and not available before M3.
     await expect(items.nth(2).locator('option[value="codex"]')).toHaveAttribute('disabled', '');
     await expect(items.nth(2).locator('option[value="codex"]')).toHaveText('Codex (not available until milestone M3)');
-    await expect(form.getByTestId('build-workers-budget')).toContainText('milestone M4');
+    // M4: the budget and the rate limit hold while the build runs.
+    await expect(form.getByTestId('build-workers-budget')).toContainText('only while its requests left today cover a whole card');
     // A normal card outside the sensitive areas may be moved by hand.
     await items.nth(2).getByTestId('build-item-worker').selectOption('provider:fake-reserve');
     await expect(items.nth(2).getByTestId('build-item-worker')).toHaveValue('provider:fake-reserve');

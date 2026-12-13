@@ -1,6 +1,7 @@
 import type { StartIssue } from './commands.js';
 import type { SensitiveKind } from './sensitive.js';
 import type { CardKind, CardWorker } from './types.js';
+import { ASSUMED_REQUESTS_PER_CARD } from '../workers/store.js';
 
 /**
  * Routing a build's cards to workers (BRIEF-phase-13 §2.5; phase 13, M2):
@@ -17,17 +18,22 @@ import type { CardKind, CardWorker } from './types.js';
  */
 
 /**
- * Requests a card is assumed to need when the start page proposes a worker
- * (phase 13, M2). A guess until M4 measures the mean of earlier cards
- * (BRIEF-phase-13 §2.7), which then replaces it; with 50 a day it gives a
- * free provider two cards.
+ * Requests a card is assumed to need before a worker finished one (phase 13,
+ * M2): kept with the counters since M4, which replaces it with the measured
+ * mean (BRIEF-phase-13 §2.7); with 50 a day it gives a free provider two
+ * cards.
  */
-export const ASSUMED_REQUESTS_PER_CARD = 20;
+export { ASSUMED_REQUESTS_PER_CARD } from '../workers/store.js';
 
-/** A reserve provider as routing sees it: its name and its requests left today. */
+/**
+ * A reserve provider as routing sees it: its name, its requests left today,
+ * and (M4) the requests a whole card needs and whether it is exhausted now.
+ */
 export interface ProviderOffer {
   name: string;
   left: number;
+  perCard?: number;
+  exhausted?: boolean;
 }
 
 export interface CardToRoute {
@@ -38,7 +44,7 @@ export interface CardToRoute {
 /** The worker the start page proposes for each card, in order. */
 export function proposeWorkers(cards: readonly CardToRoute[], options: { freeWorkers: boolean; providers: readonly ProviderOffer[] }): CardWorker[] {
   // How many whole cards each provider can still take today.
-  const room = new Map(options.providers.map((provider) => [provider.name, Math.max(0, Math.floor(provider.left / ASSUMED_REQUESTS_PER_CARD))]));
+  const room = new Map(options.providers.map((provider) => [provider.name, provider.exhausted === true ? 0 : Math.max(0, Math.floor(provider.left / Math.max(1, provider.perCard ?? ASSUMED_REQUESTS_PER_CARD)))]));
   return cards.map((card): CardWorker => {
     if (!options.freeWorkers || card.sensitive !== undefined || card.kind !== 'simple') return { kind: 'claude' };
     let best: string | undefined;

@@ -218,6 +218,16 @@ export const JOIN_FAILURES = ['conflict', 'checksFailed'] as const;
 export type JoinFailure = (typeof JOIN_FAILURES)[number];
 export type WaitReason = (typeof WAIT_REASONS)[number];
 
+/**
+ * Why a card left its free worker for Claude (phase 13, M4; BRIEF-phase-13
+ * §2.7): `budget`, the worker had not enough requests left for a whole card
+ * (or its counters could not be read) when the card was to start;
+ * `exhausted`, its rate limit refused the card twice, or it is exhausted
+ * until its limit resets.
+ */
+export const MOVE_REASONS = ['budget', 'exhausted'] as const;
+export type MoveReason = (typeof MOVE_REASONS)[number];
+
 const buildTaskSchema = z.object({
   /** 1, 2, 3…: its place in the queue. */
   n: z.int().min(1),
@@ -254,6 +264,16 @@ const buildTaskSchema = z.object({
   provider: z.string().optional(),
   /** Its one redo (phase 11): why, and the task of the first attempt, discarded. */
   redo: z.object({ reason: z.enum(JOIN_FAILURES), previousTask: z.string().regex(TASK_ID_RE) }).optional(),
+  /**
+   * The card left its free worker for Claude (phase 13, M4): the worker, why,
+   * and until when it is exhausted (`exhausted`). It then runs on Claude from
+   * scratch, its free worker's changes discarded.
+   */
+  moved: z.object({ from: z.string(), reason: z.enum(MOVE_REASONS), until: z.string().optional() }).optional(),
+  /** Rate limits its free worker hit on this card (phase 13, M4): the first is waited out, the second moves it. */
+  rateLimits: z.int().min(1).optional(),
+  /** Requests its free worker sent for it (phase 13, M4), over its attempts there: the worker's measured mean and the summary. */
+  freeRequests: z.int().min(0).optional(),
   /**
    * Its last join onto the integration branch (phase 11): applied onto the
    * head it started at, or `merged` onto one that moved (with the checks run

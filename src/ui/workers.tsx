@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import { useApp, useLoad, useSend } from './hooks.js';
 import { ErrorNote, LoadState } from './kit.js';
 import type { WorkersUi } from './types.js';
+import { formatWhen } from './format.js';
 
 /**
  * Free workers (phase 13, M1): the Settings card with each worker's limits
@@ -9,7 +10,7 @@ import type { WorkersUi } from './types.js';
  * project's free-workers switch, off by default. No key reaches the page.
  */
 export function WorkersCard() {
-  const { t } = useApp();
+  const { t, lang } = useApp();
   const loaded = useLoad<WorkersUi>('/api/workers');
   return (
     <LoadState loaded={loaded}>
@@ -35,6 +36,15 @@ export function WorkersCard() {
                   <p class="t-small" data-testid="worker-use">
                     {t.workerUse(worker.usedToday, worker.left)}
                   </p>
+                  {/* Phase 13, M4: what a card needs, and until when the worker is exhausted. */}
+                  <p class="t-small muted" data-testid="worker-per-card">
+                    {t.workerPerCard(worker.perCard, worker.cards)}
+                  </p>
+                  {worker.exhaustedUntil !== undefined && (
+                    <p class="t-small" data-testid="worker-exhausted">
+                      {t.workerExhaustedUntil(formatWhen(worker.exhaustedUntil, lang))}
+                    </p>
+                  )}
                 </div>
               </li>
             ))}

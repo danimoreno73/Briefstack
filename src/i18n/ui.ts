@@ -783,7 +783,7 @@ export const uiMessages = defineCatalogue({
     buildWorkersOff: 'Free workers are off for this project, so every card runs on Claude. Turn them on above to give simple cards to a free worker.',
     buildWorkersNone: 'config.json has no reserve provider, so every card runs on Claude.',
     buildWorkersBudget:
-      'A free worker\'s daily budget is not enforced while the build runs yet: it could run out of requests without its card moving to Claude (milestone M4).',
+      'A card starts on a free worker only while its requests left today cover a whole card; otherwise it starts on Claude. A worker that hits its rate limit twice is exhausted until its limit resets, and its card is redone on Claude from scratch.',
     buildWorkerLabel: 'Worker',
     buildWorkerClaude: 'Claude',
     buildWorkerProvider: (name: string, left: number) => `${name}, free worker (${left} requests left today)`,
@@ -793,6 +793,11 @@ export const uiMessages = defineCatalogue({
     buildWorkerNormal: 'Planner: normal',
     buildCardWorker: (name: string) => `Worker: ${name}`,
     buildCardRanOn: (name: string) => `ran on ${name}`,
+    buildCardMoved: (from: string, reason: 'budget' | 'exhausted', until: string | undefined) =>
+      reason === 'exhausted' ? `${from} exhausted${until === undefined ? '' : ` until ${until}`} → Claude` : `${from} without requests left today for a whole card → Claude`,
+    buildCardRateLimited: (from: string) => `${from} hit its rate limit: trying again in a minute`,
+    workerExhaustedUntil: (when: string) => `Exhausted until ${when}`,
+    workerPerCard: (perCard: number, cards: number) => (cards === 0 ? `A card is assumed to need ${perCard} requests` : `A card needs ${perCard} requests (the mean of ${cards} cards, with a margin)`),
     buildCardSensitive: (reason: string) => `Sensitive (${reason}): on Claude`,
     workersTitle: 'Free workers',
     workersIntro:
@@ -2292,7 +2297,7 @@ export const uiMessages = defineCatalogue({
     buildWorkersOff: 'Los trabajadores gratuitos están apagados en este proyecto, así que todas las tarjetas van a Claude. Enciéndelos arriba para dar las tarjetas sencillas a un trabajador gratuito.',
     buildWorkersNone: 'config.json no tiene ningún proveedor de reserva, así que todas las tarjetas van a Claude.',
     buildWorkersBudget:
-      'El presupuesto diario de un trabajador gratuito aún no se aplica mientras el build trabaja: podría quedarse sin peticiones sin que su tarjeta pase a Claude (hito M4).',
+      'Una tarjeta empieza en un trabajador gratuito solo si sus peticiones de hoy alcanzan para una tarjeta entera; si no, empieza en Claude. Un trabajador que llega dos veces a su límite de peticiones queda agotado hasta que el límite se renueva, y Claude rehace su tarjeta desde cero.',
     buildWorkerLabel: 'Trabajador',
     buildWorkerClaude: 'Claude',
     buildWorkerProvider: (name: string, left: number) => `${name}, trabajador gratuito (le quedan ${left} peticiones hoy)`,
@@ -2302,6 +2307,11 @@ export const uiMessages = defineCatalogue({
     buildWorkerNormal: 'Planificador: normal',
     buildCardWorker: (name: string) => `Trabajador: ${name}`,
     buildCardRanOn: (name: string) => `ejecutada en ${name}`,
+    buildCardMoved: (from: string, reason: 'budget' | 'exhausted', until: string | undefined) =>
+      reason === 'exhausted' ? `${from} agotado${until === undefined ? '' : ` hasta ${until}`} → Claude` : `${from} sin peticiones para una tarjeta entera hoy → Claude`,
+    buildCardRateLimited: (from: string) => `${from} llegó a su límite de peticiones: se reintenta en un minuto`,
+    workerExhaustedUntil: (when: string) => `Agotado hasta ${when}`,
+    workerPerCard: (perCard: number, cards: number) => (cards === 0 ? `Se supone que una tarjeta necesita ${perCard} peticiones` : `Una tarjeta necesita ${perCard} peticiones (la media de ${cards} tarjetas, con margen)`),
     buildCardSensitive: (reason: string) => `Sensible (${reason}): en Claude`,
     workersTitle: 'Trabajadores gratuitos',
     workersIntro:

@@ -48,7 +48,9 @@ import { headOf } from '../tasks/git.js';
 import { filesAtCommit } from './git.js';
 import { proposeWorkers, workerIssues } from './routing.js';
 import { cardSensitivity, type SensitiveKind } from './sensitive.js';
-import type { CardKind, CardWorker } from './types.js';
+import type { CardKind, CardWorker, MoveReason } from './types.js';
+import { providerResetAfter } from '../workers/limits.js';
+import { ASSUMED_REQUESTS_PER_CARD, type WorkerState } from '../workers/store.js';
 
 /**
  * Builds (BRIEF-phase-9): planning a queue from a project's brief, starting
@@ -90,8 +92,20 @@ export interface RoutingView {
 /** A usage reading that pauses the build: why, until when, and the readings. */
 type UsagePause = Extract<UsageDecision, { go: false }>;
 
-/** Where a card runs in a pass (phase 13): Claude (`provider` absent), a provider, or nowhere since its provider is gone. */
-type Placement = { provider?: ReserveProvider } | { missing: string };
+/**
+ * Where a card starts (phase 13): on a provider or Claude; `moved` when it
+ * leaves its free worker for Claude as it starts (M4: no requests left for a
+ * whole card, or the worker exhausted); or the name of a provider gone.
+ */
+type Placement = { provider?: ReserveProvider; free?: true; moved?: { from: string; reason: MoveReason; until?: string } } | { missing: string };
+
+/** What a pass reads of the free workers (phase 13): the providers, the project's switch, and their state (M4; absent: unreadable). */
+interface WorkersContext {
+  providers: readonly ReserveProvider[];
+  freeWorkers: boolean;
+  reserve?: ReserveProvider;
+  states?: ReadonlyMap<string, WorkerState>;
+}
 
 export interface BuildManagerOptions {
   store: BuildStore;
@@ -132,7 +146,23 @@ export interface BuildManagerOptions {
   freeWorkers?: (project: string) => Promise<boolean>;
   /** Each reserve provider's requests counted today, by name (phase 13); none counted without it. */
   providerUse?: () => Promise<ReadonlyMap<string, number>>;
+  /**
+   * Each free worker's state now, by provider name (phase 13, M4): requests
+   * today, exhausted until, requests a whole card needs. Rejects when the
+   * counters cannot be read: no card then starts on a free worker. Without
+   * it every worker reads as never counted.
+   */
+  workerStates?: (now: Date) => Promise<ReadonlyMap<string, WorkerState>>;
+  /** Marks a free worker exhausted until `until` (phase 13, M4), in the home. */
+  markExhausted?: (provider: string, until: Date) => Promise<void>;
+  /** Records a card a free worker finished, with its requests (phase 13, M4): the worker's measured mean. */
+  recordCard?: (provider: string, requests: number) => Promise<void>;
+  /** How long a card waits after its free worker's first rate limit before it runs again (phase 13, M4). Default one minute. */
+  rateLimitWaitMs?: number;
 }
+
+/** How long a card waits after its free worker's first rate limit (BRIEF-phase-13 §2.7: it may be the per-minute limit). */
+export const RATE_LIMIT_WAIT_MS = 60_000;
 
 /** How long a build waits for a free place in the shared limit before it tries again. */
 export const SLOT_RETRY_MS = 30_000;
@@ -499,13 +529,24 @@ export class BuildManager {
     const sensitive = this.sensitivityOf(cards, files, record.plan?.tasks);
     const freeWorkers = await this.freeWorkersOn(record.project);
     const use = (await this.options.providerUse?.().catch(() => undefined)) ?? new Map<string, number>();
+    // Phase 13, M4: the requests a whole card needs, and exhaustion; counters that cannot be read leave no provider room.
+    const { states } = await this.workerStatesNow();
     const providers = (await this.providersNow()).map((provider) => {
       const limits = workerLimitsOf(provider);
-      return { name: provider.name, model: provider.model, ...limits, left: Math.max(0, limits.dailyRequests - (use.get(provider.name) ?? 0)) };
+      const state = states?.get(provider.name);
+      const left = states === undefined ? 0 : Math.max(0, limits.dailyRequests - (use.get(provider.name) ?? 0));
+      return {
+        name: provider.name,
+        model: provider.model,
+        ...limits,
+        left,
+        perCard: state?.perCard ?? ASSUMED_REQUESTS_PER_CARD,
+        ...(state?.exhaustedUntil === undefined ? {} : { exhaustedUntil: state.exhaustedUntil.toISOString() }),
+      };
     });
     const workers = proposeWorkers(
       cards.map((card, i) => ({ kind: card.kind, sensitive: sensitive[i] })),
-      { freeWorkers, providers },
+      { freeWorkers, providers: providers.map((provider) => ({ name: provider.name, left: provider.left, perCard: provider.perCard, exhausted: provider.exhaustedUntil !== undefined })) },
     );
     return { freeWorkers, cards: workers.map((worker, i) => ({ worker, ...(sensitive[i] === undefined ? {} : { sensitive: sensitive[i] }) })), providers };
   }
@@ -1132,7 +1173,8 @@ export class BuildManager {
       return 'stop';
     }
     if (this.skipBlocked(record).tasks.some((task, i) => task.state !== record.tasks[i]?.state)) record = await this.edit(l, id, (fresh) => this.skipBlocked(fresh));
-    const started = record.tasks.filter((task) => task.state !== 'queued' && task.state !== 'skipped').length;
+    // A card queued while it waits out its free worker's first rate limit (phase 13, M4) is still running here: counted.
+    const started = record.tasks.filter((task) => (task.state !== 'queued' || l.running.has(task.n)) && task.state !== 'skipped').length;
     const next = record.tasks.find((task) => task.state === 'queued' && task.dependsOn.every((n) => record.tasks[n - 1]?.state === 'applied'));
     const canStart = next !== undefined && started < settings.limit && record.roundsRun < settings.maxRounds;
     if (l.running.size === 0 && !canStart) {
@@ -1155,7 +1197,8 @@ export class BuildManager {
     // The machine's cap on slots (phase 12) bounds the build's own, read at each pass so a change in Settings counts.
     const slots = Math.min(settings.slots ?? 1, await this.slotsCapNow());
     // Phase 13, M2: each card on its worker, read at each pass (the providers, the project's switch).
-    const context = { providers: await this.providersNow(), freeWorkers: await this.freeWorkersOn(record.project) };
+    const freeWorkers = await this.freeWorkersOn(record.project);
+    const context: WorkersContext = { providers: await this.providersNow(), freeWorkers, ...(freeWorkers ? await this.workerStatesNow() : {}) };
     let batch = canStart ? this.readyCards(record, l, slots, settings.limit - started, context) : [];
     if (batch.length === 0) {
       // Only a card whose provider has no free place (another build's cards hold it) could start: try again later.
@@ -1176,12 +1219,13 @@ export class BuildManager {
       if (typeof gate === 'object') {
         // Over the threshold with a reserve (phase 12): this pass's Claude cards start on it, but never a sensitive
         // one, which waits for Claude (BRIEF-phase-13 §2.5); a card on its own provider goes on as approved.
-        batch = this.readyCards(record, l, slots, settings.limit - started, { ...context, reserve: gate.reserve });
+        const held = { forClaude: false };
+        batch = this.readyCards(record, l, slots, settings.limit - started, { ...context, reserve: gate.reserve }, held);
         if (batch.length === 0) {
           if (l.running.size > 0) await this.anyCardEnd(l);
-          // A sensitive card waits for Claude: the build pauses for the usage. A card held only by a full provider
-          // waits a moment instead (review of M2, minor).
-          else if (this.waitsForClaude(record, context)) {
+          // A card that waits for Claude (sensitive, or one the reserve's own limit refuses since M4): the build pauses
+          // for the usage. A card held only by a full provider waits a moment instead (review of M2, minor).
+          else if (held.forClaude || this.waitsForClaude(record, context)) {
             if (await this.pauseForUsage(l, record, gate.decision)) return 'stop';
           } else await this.sleep(l, this.options.slotRetryMs ?? SLOT_RETRY_MS);
           return 'again';
@@ -1233,18 +1277,61 @@ export class BuildManager {
    * 2026-12-13), a provider's most cards at once holds for every build's
    * cards on it, a build started before included: the rate limit is the
    * account's.
+   * Phase 13, M4: a card that left its free worker stays on Claude; one whose
+   * worker is exhausted, or has not enough requests left today for a whole
+   * card more than the ones it runs now, leaves it as it starts (`moved`).
    */
-  private placeCard(record: BuildRecord, task: BuildTask, context: { providers: readonly ReserveProvider[]; freeWorkers: boolean; reserve?: ReserveProvider }, load: Map<string, number>): Placement | undefined {
+  private placeCard(record: BuildRecord, task: BuildTask, context: WorkersContext, load: Map<string, number>, held?: { forClaude: boolean }): Placement | undefined {
     const room = (provider: ReserveProvider): boolean => (load.get(provider.name) ?? 0) < workerLimitsOf(provider).maxCards;
     const worker = task.worker;
-    if (worker?.kind === 'provider' && context.freeWorkers) {
+    let moved: { from: string; reason: MoveReason; until?: string } | undefined;
+    if (worker?.kind === 'provider' && context.freeWorkers && task.moved === undefined) {
       const provider = context.providers.find((entry) => entry.name === worker.name);
       if (provider === undefined) return { missing: worker.name };
-      return room(provider) ? { provider } : undefined;
+      if (!room(provider)) return undefined;
+      moved = this.budgetMove(provider, context.states, load.get(provider.name) ?? 0);
+      if (moved === undefined) return { provider, free: true };
     }
-    if (context.reserve === undefined) return {};
-    if (task.sensitive !== undefined) return undefined;
-    return room(context.reserve) ? { provider: context.reserve } : undefined;
+    // On Claude: as started, moved now, or over the threshold on the reserve.
+    const claude = moved === undefined ? {} : { moved };
+    if (context.reserve === undefined) return claude;
+    // It waits for Claude (the build pauses for the usage when nothing else can start): a sensitive card; and since M4
+    // (review of part 2, finding 1) a card that left this same provider (exhausted, or without requests for it), or
+    // any card while the reserve is exhausted itself: it would only meet the same limit again.
+    const from = moved?.from ?? task.moved?.from;
+    const reserveExhausted = context.states?.get(context.reserve.name)?.exhaustedUntil !== undefined;
+    if (task.sensitive !== undefined || from === context.reserve.name || reserveExhausted) {
+      if (held !== undefined) held.forClaude = true;
+      return undefined;
+    }
+    return room(context.reserve) ? { ...claude, provider: context.reserve } : undefined;
+  }
+
+  /**
+   * Why a card cannot start on its free worker now (phase 13, M4;
+   * BRIEF-phase-13 §2.7), or `undefined` when it can: the worker exhausted
+   * until a time still ahead, or fewer requests left today than a whole card
+   * needs for itself and for each card the worker runs now (the assumed 20 at
+   * first, then the measured mean with its margin). Counters that cannot be
+   * read leave no free card: the worker may be over its budget.
+   */
+  private budgetMove(provider: ReserveProvider, states: ReadonlyMap<string, WorkerState> | undefined, running: number): { from: string; reason: MoveReason; until?: string } | undefined {
+    if (states === undefined) return { from: provider.name, reason: 'budget' };
+    const state = states.get(provider.name);
+    if (state?.exhaustedUntil !== undefined) return { from: provider.name, reason: 'exhausted', until: state.exhaustedUntil.toISOString() };
+    const left = workerLimitsOf(provider).dailyRequests - (state?.usedToday ?? 0);
+    const perCard = state?.perCard ?? ASSUMED_REQUESTS_PER_CARD;
+    return left >= perCard * (running + 1) ? undefined : { from: provider.name, reason: 'budget' };
+  }
+
+  /** The free workers' state (phase 13, M4), or no `states` when the counters cannot be read. */
+  private async workerStatesNow(): Promise<{ states?: ReadonlyMap<string, WorkerState> }> {
+    if (this.options.workerStates === undefined) return { states: new Map() };
+    try {
+      return { states: await this.options.workerStates(this.now()) };
+    } catch {
+      return {};
+    }
   }
 
   /**
@@ -1258,7 +1345,9 @@ export class BuildManager {
     l: Live,
     slots: number,
     left: number,
-    context: { providers: readonly ReserveProvider[]; freeWorkers: boolean; reserve?: ReserveProvider },
+    context: WorkersContext,
+    /** Set when a card that could start waits for Claude (over the threshold), not for a free place. */
+    held?: { forClaude: boolean },
   ): [BuildTask, Placement][] {
     const busy: (readonly string[] | undefined)[] = [...l.running.values()].map((card) => card.area);
     const load = this.providerLoad();
@@ -1269,7 +1358,7 @@ export class BuildManager {
       if (!task.dependsOn.every((n) => record.tasks[n - 1]?.state === 'applied')) continue;
       if (busy.some((area) => areasOverlap(area, task.area))) continue;
       // Phase 13: a card whose worker has no room now waits; the next ones may start (on their own workers).
-      const placement = this.placeCard(record, task, context, load);
+      const placement = this.placeCard(record, task, context, load, held);
       if (placement === undefined) continue;
       if ('provider' in placement && placement.provider !== undefined) load.set(placement.provider.name, (load.get(placement.provider.name) ?? 0) + 1);
       busy.push(task.area);
@@ -1281,9 +1370,17 @@ export class BuildManager {
   /** Starts a card's work without waiting for it; it is in `running` before any await. */
   private launch(l: Live, record: BuildRecord, task: BuildTask, placement: Placement): void {
     const provider = 'provider' in placement ? placement.provider : undefined;
+    const moved = 'moved' in placement ? placement.moved : undefined;
+    const free = 'free' in placement && placement.free === true;
     const card: RunningCard = { n: task.n, area: task.area, ...(provider === undefined ? {} : { provider: provider.name }), done: Promise.resolve() };
     l.running.set(task.n, card);
-    card.done = ('missing' in placement ? this.workerMissing(record.id, task.n, placement.missing) : this.runCard(record, task.n, card, provider))
+    // A card leaving its free worker as it starts (phase 13, M4) says so before it runs elsewhere.
+    const run = async (): Promise<void> => {
+      if (moved === undefined) return this.runCard(record, task.n, card, provider, free);
+      const saved = await this.edit(l, record.id, (fresh) => this.withTask(fresh, task.n, { moved }));
+      return this.runCard(saved, task.n, card, provider);
+    };
+    card.done = ('missing' in placement ? this.workerMissing(record.id, task.n, placement.missing) : run())
       .catch((error: unknown) => {
         // A card that failed in a way the loop did not expect: nothing more starts, and the loop fails once no card is at work.
         l.failure ??= { error };
@@ -1487,9 +1584,12 @@ export class BuildManager {
    * after each, then its join onto the integration branch (phase 11), or
    * left waiting. A join that conflicts, or whose checks fail on the joined
    * commit, redoes the card once at the integration head; a second time it
-   * waits for the user (BRIEF-phase-11 §2, 4 and 9).
+   * waits for the user (BRIEF-phase-11 §2, 4 and 9). On Claude or
+   * `provider`; `free` (phase 13, M4): the card runs on its free worker as a
+   * fixed slot, not on phase 12's reserve: a rate limit is waited out once,
+   * then moves the card to Claude.
    */
-  private async runCard(record: BuildRecord, n: number, card: RunningCard, provider?: ReserveProvider): Promise<void> {
+  private async runCard(record: BuildRecord, n: number, card: RunningCard, provider?: ReserveProvider, free = false): Promise<void> {
     const l = this.liveOf(record.id);
     const settings = record.settings;
     const item = record.tasks[n - 1];
@@ -1517,10 +1617,20 @@ export class BuildManager {
       ...(provider === undefined ? {} : { provider }),
       // Its requests count against that provider's day (phase 13, M1): a lower bound, the budget itself is M4's.
       ...(provider === undefined ? {} : { onRequests: (count: number) => this.countRequests(provider.name, count) }),
+      ...(free ? { freeWorker: true } : {}),
     });
     for (;;) {
-      const outcome = await this.attempt(record, n, card, round, denied, provider?.name);
-      if (outcome === 'done') return;
+      const outcome = await this.attempt(record, n, card, round, denied, provider?.name, free);
+      if (outcome === 'done') {
+        // A card its free worker finished counts in the worker's mean of requests a card needs (phase 13, M4).
+        if (free && provider !== undefined) await this.recordFreeCard(record.id, n, provider.name);
+        return;
+      }
+      if (typeof outcome === 'object') {
+        // The free worker's rate limit (phase 13, M4).
+        if (await this.rateLimited(record, n, card, provider as ReserveProvider, outcome.rateLimited)) continue;
+        return;
+      }
       // The join failed: the one redo, at the integration head, with a fresh task (the first one discarded).
       const previous = card.taskId as string;
       if (this.stopping) return;
@@ -1588,6 +1698,108 @@ export class BuildManager {
   }
 
   /**
+   * A free worker's rate limit on a card (phase 13, M4; BRIEF-phase-13 §2.7),
+   * once Claude Code's own retries ran out. Either way the attempt's task is
+   * discarded, its changes with it.
+   * - The first: the card waits `rateLimitWaitMs` (it may be the per-minute
+   *   limit), queued, and runs again on the worker from its base: `true`.
+   * - The second: the worker is exhausted until its limit resets (a time in
+   *   the error, otherwise the next UTC day: `providerResetAfter`), kept in
+   *   the home; the card goes back to the queue for Claude, from scratch,
+   *   with why (`moved`): `false`. The scheduler then starts it on Claude,
+   *   or, over the threshold, does what the start chose (the reserve, or a
+   *   pause until the reset).
+   * A card is never left hanging: a discard that fails leaves it waiting with
+   * why, a stop leaves it queued for the next start.
+   */
+  private async rateLimited(record: BuildRecord, n: number, card: RunningCard, provider: ReserveProvider, text: string): Promise<boolean> {
+    const l = this.liveOf(record.id);
+    const settings = record.settings as NonNullable<BuildRecord['settings']>;
+    if (this.stopping) return false;
+    if (l.cancelling) {
+      await this.updateTask(record.id, n, { state: 'cancelled' });
+      return false;
+    }
+    const count = ((await this.load(record.id)).tasks[n - 1]?.rateLimits ?? 0) + 1;
+    // The second: the worker is marked before anything else, so a discard that fails below still leaves it exhausted
+    // for the next cards (review of part 2, minor 3). A worker that cannot be marked is still left: the card moves all
+    // the same, and the next card's budget reads again.
+    const until = count < 2 ? undefined : providerResetAfter(text, this.now()).until;
+    if (until !== undefined) await (this.options.markExhausted?.(provider.name, until) ?? Promise.resolve()).catch(() => undefined);
+    const previous = card.taskId;
+    try {
+      if (previous !== undefined) await this.options.tasks.discardForBuild(previous);
+    } catch (error) {
+      if (this.stopping) return false;
+      await this.updateTask(record.id, n, { state: 'waiting', reason: 'roundFailed', detail: await this.message(error) });
+      return false;
+    }
+    delete card.taskId;
+    if (until === undefined) {
+      await this.edit(l, record.id, (fresh) => {
+        const next = this.withTask(fresh, n, { state: 'queued', rateLimits: count });
+        const task = next.tasks[n - 1];
+        if (task !== undefined) delete task.taskId;
+        return next;
+      });
+      await this.sleep(l, this.options.rateLimitWaitMs ?? RATE_LIMIT_WAIT_MS);
+      if (this.stopping) return false;
+      if (l.cancelling) {
+        await this.updateTask(record.id, n, { state: 'cancelled' });
+        return false;
+      }
+      // The cap on rounds holds for the second try as for any round.
+      if ((await this.load(record.id)).roundsRun >= settings.maxRounds) {
+        await this.updateTask(record.id, n, { state: 'waiting', reason: 'roundsCap' });
+        return false;
+      }
+      // Its second try is a new attempt on the worker: only while the project's free workers are still on (step 47).
+      if (!(await this.freeWorkersOn(record.project))) {
+        await this.edit(l, record.id, (fresh) => {
+          const next = this.withTask(fresh, n, { state: 'queued' });
+          const task = next.tasks[n - 1];
+          if (task !== undefined) delete task.provider;
+          return next;
+        });
+        return false;
+      }
+      // Nor on a worker another card exhausted meanwhile (review of part 2, minor 2): Claude does it, from scratch.
+      const exhausted = (await this.workerStatesNow()).states?.get(provider.name)?.exhaustedUntil;
+      if (exhausted !== undefined) {
+        await this.edit(l, record.id, (fresh) => {
+          const next = this.withTask(fresh, n, { state: 'queued', moved: { from: provider.name, reason: 'exhausted', until: exhausted.toISOString() } });
+          const task = next.tasks[n - 1];
+          if (task !== undefined) delete task.provider;
+          return next;
+        });
+        return false;
+      }
+      return true;
+    }
+    await this.edit(l, record.id, (fresh) => {
+      const next = this.withTask(fresh, n, { state: 'queued', rateLimits: count, moved: { from: provider.name, reason: 'exhausted', until: until.toISOString() } });
+      const task = next.tasks[n - 1];
+      if (task !== undefined) {
+        delete task.taskId;
+        delete task.provider;
+        delete task.redo;
+        delete task.join;
+      }
+      return next;
+    });
+    return false;
+  }
+
+  /** Records a card its free worker finished (phase 13, M4): applied, with the requests it took there. */
+  private async recordFreeCard(id: string, n: number, provider: string): Promise<void> {
+    const task = (await this.load(id)).tasks[n - 1];
+    // A card with no request counted means the count did not reach it, not a free card: it would lower the mean below
+    // what a card needs (review of part 2, minor 6).
+    if (task?.state !== 'applied' || (task.freeRequests ?? 0) <= 0) return;
+    await (this.options.recordCard?.(provider, task.freeRequests ?? 0) ?? Promise.resolve()).catch(() => undefined);
+  }
+
+  /**
    * One attempt of a card: a task at the integration head, its rounds and
    * checks, then its join. `done` when the card was applied, left waiting or
    * cancelled (or a stop came); otherwise why its join failed.
@@ -1600,7 +1812,9 @@ export class BuildManager {
     denied: { tool: string; text: string }[],
     /** The reserve provider of this attempt (phase 12); absent: Claude. */
     providerName?: string,
-  ): Promise<'done' | JoinFailure> {
+    /** On its free worker as a fixed slot (phase 13, M4): its requests are kept, and a rate limit ends the attempt. */
+    free = false,
+  ): Promise<'done' | JoinFailure | { rateLimited: string }> {
     const l = this.liveOf(record.id);
     const settings = record.settings as NonNullable<BuildRecord['settings']>;
     const item = record.tasks[n - 1] as BuildTask;
@@ -1648,16 +1862,33 @@ export class BuildManager {
       // line, so a graceful one now leaves the count as the abrupt one does, and a resume gives nothing back (phase 12,
       // review of M5, I3). Restarts in a row are bounded by `MAX_AUTO_RESUMES` and the user's clicks.
       const cut = this.stopping && task.state === 'interrupted';
+      // A free worker's requests for this card (phase 13, M4), over its rounds and attempts there.
+      const lastRound = task.rounds.at(-1);
+      const requests = free ? (lastRound?.requests ?? 0) : 0;
+      // A round its free worker's rate limit refused did no work: it is not counted against the cap of rounds, so the
+      // one try again and Claude's attempt after it still fit (phase 13, M4). Each card has at most two such rounds.
+      const limited = free && task.state !== 'proposal' && lastRound?.rateLimited !== undefined;
       await this.edit(l, record.id, (counted) => {
         const before = counted.tasks[n - 1];
         const capped = capDenied(before?.denied ?? [], before?.deniedOmitted ?? 0, kept);
-        return { ...this.withTask(counted, n, { rounds: (before?.rounds ?? 0) + 1, denied: capped.denied, ...(capped.deniedOmitted > 0 ? { deniedOmitted: capped.deniedOmitted } : {}) }), roundsRun: counted.roundsRun + (cut ? 0 : 1) };
+        return {
+          ...this.withTask(counted, n, {
+            rounds: (before?.rounds ?? 0) + 1,
+            denied: capped.denied,
+            ...(capped.deniedOmitted > 0 ? { deniedOmitted: capped.deniedOmitted } : {}),
+            ...(free ? { freeRequests: (before?.freeRequests ?? 0) + requests } : {}),
+          }),
+          roundsRun: counted.roundsRun + (cut || limited ? 0 : 1),
+        };
       });
       if (this.stopping) return 'done';
       if (l.cancelling) {
         await this.updateTask(record.id, n, { state: 'cancelled' });
         return 'done';
       }
+      // The free worker's rate limit, once Claude Code's own retries ran out (phase 13, M4): the card is not left
+      // waiting, it is waited out or moved to Claude (`rateLimited`).
+      if (limited && lastRound?.rateLimited !== undefined) return { rateLimited: lastRound.rateLimited };
       if (task.state !== 'proposal') {
         await this.updateTask(record.id, n, { state: 'waiting', reason: task.state === 'interrupted' ? 'interrupted' : 'roundFailed', ...(task.error === undefined ? {} : { detail: clean(task.error) }) });
         return 'done';

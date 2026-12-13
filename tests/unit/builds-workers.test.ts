@@ -172,7 +172,8 @@ describe('the start page\'s routing', SLOW, () => {
       const id = await planned(s);
       const view = await s.builds.routing(id, [...PLAN.tasks, { area: ['src/'], kind: 'simple' }, { kind: 'simple' }]);
       expect(view.freeWorkers).toBe(true);
-      expect(view.providers).toEqual([{ name: 'openrouter', model: 'free-model', maxCards: 1, dailyRequests: 50, left: 50 }]);
+      // M4: the requests a card needs to start there (20 until a card was measured).
+      expect(view.providers).toEqual([{ name: 'openrouter', model: 'free-model', maxCards: 1, dailyRequests: 50, left: 50, perCard: 20 }]);
       expect(view.cards).toEqual([
         { worker: on('openrouter') },
         { worker: claude },
@@ -465,6 +466,11 @@ describe('at the usage threshold with a reserve', SLOW, () => {
       ]);
       // maxCards (1 by default) holds for the reserve's cards too, the switch being on.
       expect((await seen).provider).toBe(1);
+      // The reserve's rounds keep phase 12's retries: they are not a free worker's (phase 13, M4).
+      expect(s.runner.started.map((round) => [round.provider?.name ?? null, round.freeWorker ?? null])).toEqual([
+        ['openrouter', null],
+        ['openrouter', null],
+      ]);
     } finally {
       await close(s);
     }

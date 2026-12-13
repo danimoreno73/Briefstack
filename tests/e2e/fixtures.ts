@@ -139,6 +139,8 @@ export interface AppOptions {
   buildPlan?: PlanOutput | Error;
   /** Plan readings before each build task, one per reading (phase 9); none (never a pause) by default. */
   buildUsage?: UsageReading[];
+  /** How long a card waits after its free worker's first rate limit (phase 13, M4); a minute by default. */
+  rateLimitWaitMs?: number;
   /**
    * Server mode (phase 12) with this access secret: `url` is the loopback
    * address with no token (the page asks for the secret). Local mode by default.
@@ -346,6 +348,7 @@ export async function startApp(options: AppOptions = {}): Promise<{ app: App; st
     creations: manager,
     planner: buildPlanner,
     usage: options.buildUsage === undefined ? null : async () => buildReadings.shift() ?? { kind: 'unavailable' },
+    ...(options.rateLimitWaitMs === undefined ? {} : { rateLimitWaitMs: options.rateLimitWaitMs }),
   });
   holderBuilds.value = builds;
   const serverMode =

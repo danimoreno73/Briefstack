@@ -73,8 +73,9 @@ describe('GET /api/workers', () => {
     const view = JSON.parse(reply.body) as { day: string; providers: unknown[]; codex: unknown };
     expect(view.day).toBe(new Date().toISOString().slice(0, 10));
     expect(view.providers).toEqual([
-      { kind: 'provider', name: 'openrouter', model: 'some/model:free', maxCards: 1, dailyRequests: 50, usedToday: 12, left: 38 },
-      { kind: 'provider', name: 'paid', model: 'some/model:free', maxCards: 2, dailyRequests: 1000, usedToday: 0, left: 1000 },
+      // M4: the requests a card needs there (20 with no card measured) and the cards measured.
+      { kind: 'provider', name: 'openrouter', model: 'some/model:free', maxCards: 1, dailyRequests: 50, usedToday: 12, left: 38, perCard: 20, cards: 0 },
+      { kind: 'provider', name: 'paid', model: 'some/model:free', maxCards: 2, dailyRequests: 1000, usedToday: 0, left: 1000, perCard: 20, cards: 0 },
     ]);
     expect(view.codex).toEqual({ kind: 'codex', enabled: false, maxCards: 1, usedToday: 0, available: false });
     expect(reply.body).not.toContain(KEY);
