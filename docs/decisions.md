@@ -9767,3 +9767,71 @@ Step 46, M1 (free workers' settings, counters and the per-project switch):
     OpenRouter's own.
   - `GET /api/providers` and the providers card still show each key file's
     path (phase 12's design, not a key); `/api/workers` does not.
+
+Step 46, M2 (routing and running each card on its worker):
+
+- **The sensitive-area rule** (`src/builds/sensitive.ts`, its only list)
+  reads a card's area, and the files git tracks under each of its folders at
+  the commit the build starts from, so `src/` holding `src/auth/login.ts` is
+  sensitive. Kinds: `wholeProject` (no area, or `.`), `guard` (agent and
+  tool settings folders, hooks, `.mcp.json`, names with "guard" or
+  "permission"), `signIn` (auth, login, session, token, password,
+  credential… at the start of a word, camelCase split), `secrets` (`.env*`,
+  key and certificate files, names with "secret" or "api key"), `ci` (CI
+  folders at the root and CI files anywhere), `dependencies` (manifests and
+  lockfiles of the common package managers, any depth) and `realScripts`
+  (`scripts/real/`). The patterns err on the sensitive side (`AUTHORS.md`
+  matches "auth"): a false match costs a Claude card, a miss sends code
+  out. When git cannot list the files, a path that is not sensitive itself
+  is `unlisted`, sensitive too. The brief names briefstack's own areas; the
+  rule generalises them to any project.
+- **The proposal assumes 20 requests a card** (`ASSUMED_REQUESTS_PER_CARD`)
+  until M4 measures the mean: with 50 a day, a free provider is proposed for
+  two cards. Cards go to the provider with the most whole cards left, in
+  `config.json`'s order on a tie. The proposal is not saved: the start
+  computes the rule again at the head it starts from.
+- **"Change any card" is any card outside the sensitive areas**, normal ones
+  included: the user may send a normal card to a free worker by hand.
+- **A provider's `maxCards` counts its cards over every build of the
+  server**, since the rate limit is the account's. It holds for the cards
+  of a build started with the project's switch on; a build without it uses
+  the reserve at the threshold unlimited but by its slots, as in 1.4.x,
+  except that a sensitive card (a card without an area included) never goes
+  to the reserve now, whatever the switch: the prompt's "never the
+  sensitive ones", which changes phase 12's behaviour.
+- **The switch turned off after the start sends that build's provider cards
+  to Claude** when they start: the switch is the user's consent to send the
+  project's code out, so it is read at each pass.
+- **A provider that left `config.json`**: its cards wait (`workerMissing`),
+  with no session. Moving them to Claude is M4's fall back.
+- **At the threshold** phase 12's choice holds: without a reserve the whole
+  build pauses, its provider cards too (they do not spend the plan, but the
+  user chose "pause"). With a reserve, a sensitive card is never given to it
+  and waits for Claude; when only such cards could start, the build pauses
+  for the usage until the reset. Builds started before M2 hold no
+  `sensitive`, and keep phase 12's behaviour.
+- **The start page reads the routing from the server** (`POST
+  /api/builds/:id/routing`, read-only, a quarter of a second after an area
+  or a mark changes), so the rule has one implementation; the page sends
+  `workers` only once it has that answer (without it, every card on Claude).
+- **After M2's review (step 46):**
+  - **The planner's area counts too.** A card's area can be edited on the
+    start page; the rule also reads the area the planner gave the card with
+    the same title or the same instruction (a plan card without an area is
+    the whole project), so editing the area cannot take a planned card out
+    of a sensitive area. A card the user writes anew, with a new title and
+    instruction, is judged by its own area. What a free worker's diff really
+    touches is checked before the join by the fixed filter of M5; until then
+    the area is the only line.
+  - **More patterns**, after reading briefstack's own files against the
+    brief's categories: access, security, sandbox, acl, rbac, policy and
+    shell (the guard's side); csrf and xsrf (sign-in); crypt, cipher,
+    redact, and a module named `env` or `environment` (secrets).
+  - **Each card shows where it ran** when that is not the worker approved
+    (the reserve at the threshold, or Claude once the switch went off).
+  - **Over the threshold with a reserve, a card held only by a full provider
+    waits a moment** (the slot retry) instead of pausing the build for the
+    usage; the build pauses only when a sensitive card waits for Claude.
+  - **Not changed:** a pause the user asks while the build waits for a free
+    provider takes effect at the end of that wait (at most the slot retry,
+    30 seconds), as a pause while cards run waits for them.

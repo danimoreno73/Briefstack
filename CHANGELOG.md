@@ -35,6 +35,33 @@ changed (the Agent SDK stays 0.3.286, Claude Code 2.1.286); the image's
     the project's repository.
   - API: `GET /api/workers`, `GET`/`PUT /api/projects/:slug/free-workers`
     (docs/api.md, "Free workers").
+- **Routing a build's cards to workers** (phase 13, M2):
+  - The planner marks each card `simple` (a small mechanical change in one
+    area) or `normal`; a card without a mark is `normal`.
+  - A fixed rule in code keeps cards in sensitive areas on Claude, whatever
+    the mark: no area, agent settings, hooks and the guard or permissions,
+    sign-in and sessions, secrets, CI, dependency manifests and lockfiles,
+    and `scripts/real/`, also a folder that holds such a file. The start page
+    shows such a card fixed on Claude with the reason, and the server
+    refuses a start that moves it.
+  - The start page has a "Workers" section: the project's switch, and each
+    card's worker. With the switch on, a simple card goes to a free worker
+    with requests left for it; the user can change any card outside the
+    sensitive areas. With it off, every card runs on Claude and the page
+    says why. Codex is listed as not available until M3.
+  - While the build runs, a card on a provider runs there as a fixed slot,
+    within that provider's `maxCards` and the machine's `buildSlotsCap`.
+    At the threshold, phase 12's choice holds; each card shows its worker,
+    and where it ran when that was elsewhere.
+  - **Changed from 1.4.x: a reserve at the threshold never takes a card in a
+    sensitive area**, whether or not the project's free workers are on: such
+    a card, and a card without an area (the whole project), waits for
+    Claude, and when only such cards could start the build pauses for the
+    usage until its reset. Cards the planner gives an area (every build
+    planned since phase 11) are routed as before.
+  - **Not yet:** a free worker's daily budget is not enforced while a build
+    runs, nor a 429 or a fall back to Claude (M4): a real build with free
+    workers could run out of requests on a card.
 
 ## 1.4.1 — 2026-12-09
 

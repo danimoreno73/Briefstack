@@ -1153,6 +1153,51 @@ integration branch is made at the default branch's head (`409
 build.branchExists` when a branch of that name is already there) and the
 loop starts; nothing of the start changes afterwards.
 
+**Workers (phase 13, M2).** A task may carry the planner's mark `kind`
+(`simple` | `normal`; absent reads `normal`), and the body may carry
+`workers`: one per task, in order, each `{ "kind": "claude" }`,
+`{ "kind": "provider", "name" }` or `{ "kind": "codex" }`; absent, every
+card runs on Claude, as in 1.4.x. The server reads the project's tracked
+files at the head it starts from and applies the fixed rule of sensitive
+areas (`src/builds/sensitive.ts`: no area or `.`, agent settings and the
+guard or permissions, sign-in and sessions, secrets, CI, dependency
+manifests and lockfiles, `scripts/real/`; a folder holding such a file
+too), to each task's area and to the area the planner gave the task with the
+same title or instruction. More `items` keys: `workersCount` (not one per task),
+`workerSensitive` (`n`, `sensitive`: a sensitive card on another worker
+than Claude, refused whatever the page sent: the user's decision of
+2026-12-12), `workerOff` (a free worker while the project's switch is off),
+`workerUnavailable` (Codex, before M3) and `workerUnknown` (a provider
+`config.json` does not have). Each task of the build then carries `kind`,
+`worker` (absent: Claude) and `sensitive` (why the rule keeps it on Claude:
+`wholeProject`, `guard`, `signIn`, `secrets`, `ci`, `dependencies`,
+`realScripts`, or `unlisted` when git could not list the files), and
+`settings.freeWorkers: true` when the switch was on.
+
+While the build runs, a card assigned to a provider runs on it as a fixed
+slot, below the threshold too (`provider` on the card, as phase 12's),
+within that provider's `maxCards` over every build of the server and the
+machine's `buildSlotsCap`; if the project's switch is off by then, it runs
+on Claude, and if the provider left `config.json` it waits with reason
+`workerMissing` (`detail`: its name) and no session. Over the threshold,
+phase 12's choice holds; with a reserve, a card for Claude goes to the
+reserve unless it is sensitive, which waits for Claude (the build pauses for
+the usage when only such cards could start). A free worker's daily budget is
+not yet enforced while the build runs (M4).
+
+### `POST /api/builds/:id/routing`
+
+Phase 13, M2: the start page's proposal for a `planned` build (`409
+build.wrongState` otherwise). Body `{ "tasks": [{ "area"?, "kind"?, "title"?, "instruction"? }] }`
+(the cards as the page holds them now; the title and instruction only find
+the area the planner gave the same card, which counts for the sensitive-area
+rule too, so editing an area cannot take a planned card out of a sensitive
+area; nothing is saved).
+Answers `{ "freeWorkers": boolean, "cards": [{ "worker", "sensitive"? }], "providers": [{ "name", "model", "maxCards", "dailyRequests", "left" }] }`:
+with the switch on, a `simple` card that is not sensitive goes to the
+provider with the most requests left for a whole card (20 assumed until M4
+measures the mean), the rest to Claude. No key or key file's path.
+
 ### `POST /api/builds/:id/pause`, `/resume`, `/cancel`
 
 Cancel takes `{ "confirm": true }` (without it `400 web.invalidBody`).
