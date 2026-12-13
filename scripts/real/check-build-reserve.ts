@@ -183,7 +183,11 @@ try {
   const result = checked.json() as { keyFile?: string; endpoint?: string; status?: number; key?: string };
   verdict('1. the status check finds the key file and the address answers, the key not checked', checked.status === 200 && result.keyFile === 'present' && result.endpoint === 'reachable' && result.key === 'notChecked', checked.body.slice(0, 200));
 
-  // 2. Plan (fixed board) and start with the reserve.
+  // 2. Plan (fixed board) and start with the reserve. Since phase 13 a reserve needs the project's free workers on (the
+  // user's decision of 2026-12-13: with the switch off no code goes to a third party): turned on here, through the API.
+  const switched = await web.call('PUT', `/api/projects/${project.slug}/free-workers`, { on: true });
+  console.log(`   the sample project's free workers turned on through the API, as a reserve needs since phase 13: ${switched.status}`);
+  if (switched.status !== 200) throw new Error(`The project's free workers could not be turned on: ${switched.status} ${switched.body.slice(0, 200)}`);
   const planned = await web.call('POST', `/api/projects/${project.slug}/builds`, { force: true });
   const id = (planned.json() as { id: string }).id;
   const plan = await waitBuild(web, id, ['planned', 'planFailed'], 2 * 60_000);

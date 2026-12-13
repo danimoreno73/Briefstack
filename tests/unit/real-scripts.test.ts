@@ -1338,6 +1338,12 @@ describe('phase 12 real check (check-build-reserve): a build that goes on with a
     expect(script.indexOf('const userConfig = await readConfig(configFilePath(systemPathEnv()));')).toBeLessThan(script.indexOf("await sandbox('build-reserve')"));
     expect(script).toContain('reserveProvidersOf(userConfig).find((entry) => entry.name === name)');
     expect(script).toContain("reserve: provider.name, confirm: true");
+    // Phase 13 (the user's decision of 2026-12-13): the project's switch on, through the API and said, before the build.
+    const switchOn = script.indexOf("web.call('PUT', `/api/projects/${project.slug}/free-workers`, { on: true })");
+    expect(switchOn).toBeGreaterThan(-1);
+    expect(switchOn).toBeLessThan(script.indexOf("web.call('POST', `/api/projects/${project.slug}/builds`"));
+    expect(script).toContain("free workers turned on through the API, as a reserve needs since phase 13");
+    expect(script).toContain("if (switched.status !== 200) throw new Error(");
     // Every wait has a deadline.
     expect(script.match(/await waitBuild\(web, id, .+?, \d+ \* 60_000/g)?.length).toBe(2);
     // The key is looked for, never printed.
