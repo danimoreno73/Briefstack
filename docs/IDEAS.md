@@ -817,6 +817,29 @@ Each item ends with its source, in one of three forms:
     that freshens its lock just after the taker's `rename` still loses it.
   - `tests/unit/tasks-validate.test.ts` can pass its 30 s limit when the
     machine is loaded on purpose (seen while measuring step 24, not in CI).
+- **Noted only, not investigated (step 46, phase 13; review of step 46,
+  finding 6): intermittent failures under the full suite's load, more
+  often than before.** All local, on a Windows 11 desktop; the CI runs of
+  the same commits were green on the three systems.
+  - `tests/unit/builds-scheduler.test.ts:271` ("branch checked out"), in
+    the gates of `9fc2449` (CI run 49018894865 green); already seen on CI
+    once (run 46158526397, the test's own comment). Passed 3 of 3 alone,
+    and the whole suite again.
+  - `tests/unit/builds-scheduler.test.ts`, "a card that collides when
+    joined", twice: in the gates of `13f16f1` (CI run 49042321829 green)
+    and of `cae8bca` (CI run 49044061173 green). Passed 5 of 5 alone, and
+    the whole suite again. Both depend on the order in which worktrees are
+    made and cards joined (the margins are timings, as "the second-conflict
+    test of the scheduler" of §12); a deterministic order of the joins in
+    the test would end them.
+  - The covered menu of the e2e: `tests/e2e/builds-reserve.spec.ts:81`,
+    the click on "Menu" covered by the rail, in the gates of `c650097` (a
+    commit that changed only documentation; CI run 49011596941 green).
+    Passed 12 of 12 (the spec three times) and the whole e2e again. The
+    same kind as the menu items above (`several.spec.ts:121`).
+  - In the same first run of `cae8bca`, once each: `codex-runner.test.ts`
+    (a cancel ends the whole process tree) and `builds.spec.ts:114` (apply
+    and revert). The rerun of the whole suite was clean.
 
 ### Real checks (`scripts/real/`)
 
