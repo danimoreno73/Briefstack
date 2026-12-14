@@ -27,6 +27,8 @@ const expectationEn: Record<FieldExpectation, string> = {
   reserveProviders:
     'a list of up to 8 providers, each with a unique name (lowercase letters, digits and -), baseUrl (https://, nothing after the path), model, keyFile (an absolute path) and, if wanted, smallModel, note, maxCards (1 to 4) and dailyRequests (1 to 100000), and no other field',
   codexWorker: 'an object with enabled (true or false) and, if wanted, maxCards (1 to 4) and dailyRequests (1 to 100000), and no other field',
+  freeFixRounds: 'a whole number from 0 to 2',
+  freeDiffMaxLines: 'a whole number from 1 to 100000',
 };
 const expectationEs: Record<FieldExpectation, string> = {
   text: 'un texto no vacío',
@@ -43,6 +45,8 @@ const expectationEs: Record<FieldExpectation, string> = {
   reserveProviders:
     'una lista de hasta 8 proveedores, cada uno con un nombre único (minúsculas, dígitos y -), baseUrl (https://, nada tras la ruta), model, keyFile (una ruta absoluta) y, si se quiere, smallModel, note, maxCards (de 1 a 4) y dailyRequests (de 1 a 100000), y ningún otro campo',
   codexWorker: 'un objeto con enabled (true o false) y, si se quiere, maxCards (de 1 a 4) y dailyRequests (de 1 a 100000), y ningún otro campo',
+  freeFixRounds: 'un número entero de 0 a 2',
+  freeDiffMaxLines: 'un número entero de 1 a 100000',
 };
 
 type UnsafeReason = ErrorParams['task.unsafeDefinitions']['items'][number]['reason'];
@@ -387,6 +391,9 @@ const errors = defineCatalogue<ErrorMessages>({
     'build.planNoOutput': () => 'The planner session ended without a structured answer. Discard this build and plan again.',
     'build.planSchema': (p) => `The planner's answer does not match the queue's schema: ${p.issues.join('; ')}.`,
     'build.planLaterDependency': (p) => `The planner's task ${p.n} depends on a task that is not earlier.`,
+    'build.reviewFailed': (p) => `The quick review of the free worker's change gave no verdict (${p.detail}), so Claude redoes the card.`,
+    'build.freeFiltered': (p) =>
+      `This change was made by a free worker and the fixed filter, which cannot be turned off, rejects it, so it cannot be approved: ${p.rules.map((r) => uiMessages.en.buildFilterRule(r.rule, r.file, p.maxLines)).join(' ')} Discard it instead.`,
   },
   es: {
     'config.invalidJson': (p) =>
@@ -657,6 +664,9 @@ const errors = defineCatalogue<ErrorMessages>({
     'build.planNoOutput': () => 'La sesión del planificador terminó sin respuesta estructurada. Descarta este build y planifica otra vez.',
     'build.planSchema': (p) => `La respuesta del planificador no cumple el esquema de la cola: ${p.issues.join('; ')}.`,
     'build.planLaterDependency': (p) => `La tarea ${p.n} del planificador depende de una tarea que no es anterior.`,
+    'build.reviewFailed': (p) => `La revisión rápida del cambio del trabajador gratuito no dio veredicto (${p.detail}), así que Claude rehace la tarjeta.`,
+    'build.freeFiltered': (p) =>
+      `Este cambio lo hizo un trabajador gratuito y el filtro fijo, que no se puede apagar, lo rechaza, así que no se puede aprobar: ${p.rules.map((r) => uiMessages.es.buildFilterRule(r.rule, r.file, p.maxLines)).join(' ')} Descártalo.`,
   },
 });
 

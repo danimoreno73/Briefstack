@@ -172,6 +172,12 @@ export interface TaskManagerOptions {
    * refused (`task.heldByBuild`); a cancel is not. Only a build's task can be.
    */
   buildDrives?: (taskId: string) => boolean;
+  /**
+   * Phase 13, M5: before the user approves a build's task by hand, the build
+   * may refuse it by throwing: a free worker's change passes the fixed filter
+   * there too (review of step 47, part 3, I1).
+   */
+  buildApproval?: (task: TaskRecord) => Promise<void>;
   pathEnv?: PathEnv;
   now?: () => Date;
   /** How often `events.jsonl` is read. Default 300 ms. */
@@ -776,6 +782,7 @@ export class TaskManager {
   approve(id: string): Promise<TaskView> {
     return this.act(id, async (record) => {
       this.refuseIfDriven(record);
+      if (record.build !== undefined) await this.options.buildApproval?.(record);
       return this.update(record.build !== undefined ? await this.applyToBuild(record) : await applyTask(record, await this.applyDeps()));
     });
   }

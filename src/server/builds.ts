@@ -32,6 +32,8 @@ const startBody = z.strictObject({
   reserve: z.string().max(40).optional(),
   /** Each card's worker, in order (phase 13); absent: every card on Claude. The manager checks each against the fixed rules. */
   workers: z.array(cardWorkerSchema).max(50).optional(),
+  /** The quick Claude review of free workers' cards (phase 13, M5); absent: on. The fixed filter has no field: it cannot be turned off. */
+  review: z.boolean().optional(),
 });
 
 /** The cards as the start page holds them now (phase 13): their areas and marks, and their titles and instructions to find the planner's area. */
@@ -107,6 +109,7 @@ export function buildRoutes(manager: BuildManager | undefined, options: BuildRou
             ...(body.slots === undefined ? {} : { slots: body.slots }),
             ...(body.reserve === undefined ? {} : { reserve: body.reserve }),
             ...(body.workers === undefined ? {} : { workers: body.workers }),
+            ...(body.review === undefined ? {} : { review: body.review }),
           }),
         );
       },

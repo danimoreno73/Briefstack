@@ -1,8 +1,9 @@
 import type { StartIssue } from './builds/commands.js';
+import type { FilterRule } from './builds/freeFilter.js';
 import type { SpecIssue } from './spec/index.js';
 
 /** What a config field should have been; rendered by the i18n catalogue. */
-export type FieldExpectation = 'text' | 'lang' | 'permissionPolicy' | 'positiveInteger' | 'percent' | 'boolean' | 'codexMode' | 'codexMaxCalls' | 'implementMinutes' | 'implementToolCalls' | 'reserveProviders' | 'slotsCap' | 'codexWorker';
+export type FieldExpectation = 'text' | 'lang' | 'permissionPolicy' | 'positiveInteger' | 'percent' | 'boolean' | 'codexMode' | 'codexMaxCalls' | 'implementMinutes' | 'implementToolCalls' | 'reserveProviders' | 'slotsCap' | 'codexWorker' | 'freeFixRounds' | 'freeDiffMaxLines';
 
 /** Folders an output directory must stay out of. */
 export type ProtectedRoot = 'repo' | 'library' | 'home' | 'claudeConfig' | 'appData' | 'localAppData';
@@ -237,6 +238,10 @@ export interface ErrorParams {
   'build.planNoOutput': Record<string, never>;
   'build.planSchema': { issues: string[] };
   'build.planLaterDependency': { n: number };
+  /** The quick review of a free worker's card gave no verdict (phase 13, M5): the card goes to Claude. */
+  'build.reviewFailed': { detail: string };
+  /** The user approved by hand a free worker's change the fixed filter rejects (phase 13, M5): refused. */
+  'build.freeFiltered': { id: string; rules: { rule: FilterRule; file?: string }[]; maxLines: number };
 }
 
 /** Why a skill link is refused. */

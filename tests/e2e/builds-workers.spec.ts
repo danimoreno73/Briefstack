@@ -13,11 +13,13 @@ const PLAN: PlanOutput = {
   tasks: [
     { title: 'Notes', instruction: 'Write NOTES.md.', doneWhen: 'NOTES.md exists.', dependsOn: [], area: ['NOTES.md'], size: 'S', kind: 'simple' },
     { title: 'Deps', instruction: 'Add a dependency.', doneWhen: 'It is listed.', dependsOn: [], area: ['package.json'], size: 'S', kind: 'simple' },
-    { title: 'Logic', instruction: 'Write src/logic.md.', doneWhen: 'It exists.', dependsOn: [], area: ['src/logic.md'], size: 'M', kind: 'normal' },
+    { title: 'Logic', instruction: 'Write LOGIC.md.', doneWhen: 'It exists.', dependsOn: [], area: ['LOGIC.md'], size: 'M', kind: 'normal' },
   ],
   commands: ['npm test'],
   checks: [],
 };
+// Each card writes <TITLE>.md, inside its area: M5's fixed filter turns a free
+// worker's change outside its area back to Claude.
 const byTitle: TaskFakeScript = (_round, prompt) => {
   const title = /The task: (\w+)/.exec(prompt)?.[1] ?? 'Task';
   return { steps: [{ kind: 'write', file: `${title.toUpperCase()}.md`, content: `${title}.\n` }, { kind: 'end', summary: `Wrote ${title}.` }] };

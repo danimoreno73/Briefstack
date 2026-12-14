@@ -224,6 +224,8 @@ describe('error catalogue', () => {
     'build.planNoOutput': {},
     'build.planSchema': { issues: ['tasks: Too small'] },
     'build.planLaterDependency': { n: 2 },
+    'build.reviewFailed': { detail: 'no valid verdict' },
+    'build.freeFiltered': { id: 't1', rules: [{ rule: 'outsideArea', file: 'CHEAT.md' }, { rule: 'tooLarge' }], maxLines: 400 },
     'creation.noSpec': { id: 'c1' },
     'creation.claudeNotFound': {},
     'creation.slashCommandMissing': { command: 'new-project' },

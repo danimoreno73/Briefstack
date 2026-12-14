@@ -114,6 +114,7 @@ const ERROR_STATUS: Partial<Record<ErrorCode, number>> = {
   'build.noBrief': 409,
   'build.projectBusy': 409,
   'build.invalidStart': 400,
+  'build.freeFiltered': 409,
   'build.branchExists': 409,
   'build.branchMoved': 409,
   'build.branchCheckedOut': 409,

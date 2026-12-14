@@ -1,6 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DEFAULT_CODEX_MAX_CALLS, DEFAULT_CODEX_MODE, isCodexMaxCalls, isCodexSandboxMode, type CodexSandboxMode } from '../codex/limits.js';
+import { MAX_FREE_DIFF_LINES } from '../builds/freeFilter.js';
 import { BriefstackError, type FieldExpectation } from '../errors.js';
 import { isLang, type Lang } from '../i18n/index.js';
 import {
@@ -79,6 +80,31 @@ export interface BriefstackConfig {
    * runs Codex on a build's card before M3 (BRIEF-phase-13 §2.9).
    */
   codexWorker?: CodexWorkerConfig;
+  /**
+   * Fix rounds a free worker gets on its card after a failed check (phase
+   * 13, M5), 0 to 2; absent means 1. Then Claude redoes the card from
+   * scratch. Written by hand.
+   */
+  freeFixRounds?: number;
+  /**
+   * The most changed lines (added and removed) a free worker's diff may have
+   * before the fixed filter rejects it (phase 13, M5), 1 to 100000; absent
+   * means `DEFAULT_FREE_DIFF_MAX_LINES`. Written by hand.
+   */
+  freeDiffMaxLines?: number;
+}
+
+/** A free worker's fix rounds before Claude redoes its card (phase 13, M5; BRIEF-phase-13 §2.8: one). */
+export const DEFAULT_FREE_FIX_ROUNDS = 1;
+export const MAX_FREE_FIX_ROUNDS = 2;
+
+export function isFreeFixRounds(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= MAX_FREE_FIX_ROUNDS;
+}
+
+/** The free workers' quality settings (phase 13, M5), with their defaults. */
+export function freeQualityOf(config: BriefstackConfig, defaultMaxLines: number): { fixRounds: number; diffMaxLines: number } {
+  return { fixRounds: config.freeFixRounds ?? DEFAULT_FREE_FIX_ROUNDS, diffMaxLines: config.freeDiffMaxLines ?? defaultMaxLines };
 }
 
 /** `codexWorker` in `config.json` (phase 13). */
@@ -328,6 +354,15 @@ export function parseConfig(text: string, file: string): BriefstackConfig {
     const worker = parseCodexWorker(raw.codexWorker);
     if (worker === undefined) return invalid('codexWorker', 'codexWorker');
     config.codexWorker = worker;
+  }
+  if (raw.freeFixRounds !== undefined) {
+    if (!isFreeFixRounds(raw.freeFixRounds)) invalid('freeFixRounds', 'freeFixRounds');
+    config.freeFixRounds = raw.freeFixRounds as number;
+  }
+  if (raw.freeDiffMaxLines !== undefined) {
+    const lines = raw.freeDiffMaxLines;
+    if (typeof lines !== 'number' || !Number.isSafeInteger(lines) || lines < 1 || lines > MAX_FREE_DIFF_LINES) invalid('freeDiffMaxLines', 'freeDiffMaxLines');
+    config.freeDiffMaxLines = lines as number;
   }
   return config;
 }

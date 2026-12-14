@@ -6,7 +6,7 @@ import type { Effort } from '../models.js';
 import { hideAbsolutePaths } from '../panel/project.js';
 import { checkTaskPreconditions } from '../tasks/preconditions.js';
 import type { BuildJoin, TaskManager, TaskView, UnattendedRound } from '../tasks/manager.js';
-import type { CheckResult } from '../tasks/types.js';
+import type { CheckResult, TaskRecord } from '../tasks/types.js';
 import { proposalDiff, type ProposalDiff } from '../tasks/proposal.js';
 import { newTaskId } from '../tasks/store.js';
 import { claudeTokens } from '../tasks/runner.js';
@@ -48,9 +48,13 @@ import { headOf } from '../tasks/git.js';
 import { filesAtCommit } from './git.js';
 import { proposeWorkers, workerIssues } from './routing.js';
 import { cardSensitivity, type SensitiveKind } from './sensitive.js';
-import type { CardKind, CardWorker, MoveReason } from './types.js';
+import type { CardKind, CardWorker, MoveNote, MoveReason } from './types.js';
 import { providerResetAfter } from '../workers/limits.js';
 import { ASSUMED_REQUESTS_PER_CARD, type WorkerState } from '../workers/store.js';
+import { DEFAULT_FREE_FIX_ROUNDS } from '../config/index.js';
+import { DEFAULT_FREE_DIFF_MAX_LINES, filterFreeDiff, filterText, type FilterRejection } from './freeFilter.js';
+import { diffAsText, type CardReviewer } from './reviewer.js';
+import { workersSummary, type BuildWorkersSummary } from './summary.js';
 
 /**
  * Builds (BRIEF-phase-9): planning a queue from a project's brief, starting
@@ -77,6 +81,8 @@ export interface BuildStartInput {
   reserve?: string;
   /** Each card's worker, in order (phase 13, M2); absent: every card on Claude, as in 1.4.x. */
   workers?: CardWorker[];
+  /** The quick Claude review of free workers' cards (phase 13, M5); absent: on. */
+  review?: boolean;
 }
 
 /** What the start page shows of a planned build's routing (phase 13, M2). */
@@ -159,6 +165,10 @@ export interface BuildManagerOptions {
   recordCard?: (provider: string, requests: number) => Promise<void>;
   /** How long a card waits after its free worker's first rate limit before it runs again (phase 13, M4). Default one minute. */
   rateLimitWaitMs?: number;
+  /** The quick review of free workers' cards (phase 13, M5); without it no card is reviewed. */
+  reviewer?: CardReviewer;
+  /** `config.json`'s `freeFixRounds` and `freeDiffMaxLines` (phase 13, M5), read at each start; the defaults without it. */
+  freeQuality?: () => Promise<{ fixRounds: number; diffMaxLines: number }>;
 }
 
 /** How long a card waits after its free worker's first rate limit (BRIEF-phase-13 §2.7: it may be the per-minute limit). */
@@ -239,9 +249,25 @@ export interface BuildView extends Omit<BuildRecord, 'tasks'> {
   cancelling?: true;
   /** The shared limit of active sessions is full: the build waits for a free place. */
   waitingSlot?: true;
+  /** Phase 13, M5: the summary per free worker (and the quick reviews' Claude use); absent with no free worker's card. */
+  workersSummary?: BuildWorkersSummary;
 }
 
 const clean = (text: string): string => hideAbsolutePaths(redactSecretLines(text)).slice(0, 2000);
+/** Why a card left its free worker, as the card keeps it (phase 13, M5): redacted, no absolute path, cut. */
+const cutDetail = (text: string): string => hideAbsolutePaths(redactSecretLines(text)).slice(0, 1500);
+
+/**
+ * Why a free worker's card goes to Claude (phase 13, M5): the reason, the
+ * English text Claude's redo reads, and what the page translates (the
+ * filter's rules, or a fixed note; review of part 3, I2).
+ */
+interface MoveToClaude {
+  moveToClaude: MoveReason;
+  detail: string;
+  rules?: FilterRejection[];
+  note?: MoveNote;
+}
 
 export class BuildManager {
   private readonly live = new Map<string, Live>();
@@ -308,6 +334,9 @@ export class BuildManager {
     // Once `cancelled` is recorded the cancel is done, though `finishCancel` still clears its mark (step 41).
     if (l?.cancelling === true && record.state !== 'cancelled') view.cancelling = true;
     if (l !== undefined && l.waitingSlots.size > 0 && record.state === 'running') view.waitingSlot = true;
+    // Computed from the cards as kept, so a build read after a restart gives the same (phase 13, M5).
+    const summary = workersSummary(record.tasks);
+    if (summary !== undefined) view.workersSummary = summary;
     return view;
   }
 
@@ -606,6 +635,11 @@ export class BuildManager {
       rounds: 0,
     }));
     const slots = input.slots ?? 1;
+    // Phase 13, M5: a free worker's card may take its own rounds (its first and `freeFixRounds`) before Claude redoes it
+    // with the build's: the cap on rounds leaves room for both, so a rejection never leaves it waiting on the cap.
+    const quality = freeWorkers ? await this.freeQualityNow() : undefined;
+    const freeCards = tasks.filter((task) => task.worker?.kind === 'provider').length;
+    const freeRounds = quality === undefined ? 0 : freeCards * (1 + quality.freeFixRounds) * (slots > 1 ? 2 : 1);
     const next: BuildRecord = {
       ...record,
       state: 'running',
@@ -618,11 +652,14 @@ export class BuildManager {
         checks: [...input.checks],
         fixRounds,
         // With more than one slot each card may be redone once after a conflict (phase 11): twice the rounds, same cap.
-        maxRounds: Math.min(this.options.roundsCap ?? MAX_ROUNDS_CAP, tasks.length * (1 + fixRounds) * (slots > 1 ? 2 : 1)),
+        maxRounds: Math.min(this.options.roundsCap ?? MAX_ROUNDS_CAP, tasks.length * (1 + fixRounds) * (slots > 1 ? 2 : 1) + freeRounds),
         thresholds: { ...input.thresholds },
         ...(input.slots === undefined ? {} : { slots }),
         ...(input.reserve === undefined ? {} : { reserve: input.reserve }),
         ...(freeWorkers ? { freeWorkers: true as const } : {}),
+        // Phase 13, M5: the quick review (on unless the start says no) and the free workers' quality settings of
+        // config.json, kept for the build's whole run. The fixed filter has no setting.
+        ...(quality === undefined ? {} : { review: input.review ?? true, ...quality }),
       },
       startedAt: this.now().toISOString(),
       updatedAt: this.now().toISOString(),
@@ -815,6 +852,32 @@ export class BuildManager {
   drives(taskId: string): boolean {
     for (const l of this.live.values()) for (const card of l.running.values()) if (card.taskId === taskId) return true;
     return false;
+  }
+
+  /**
+   * The user's approval of a build's task by hand (phase 13, M5; review of
+   * step 47, part 3, I1): a free worker's change left waiting (a stop during
+   * its review, the cap of rounds, a discard that failed) still passes the
+   * fixed filter, which cannot be turned off; the user's approval stands in
+   * for the quick review. A change the filter rejects, or cannot read, is
+   * refused (`build.freeFiltered`). Any other task passes.
+   */
+  async approval(task: TaskRecord): Promise<void> {
+    if (task.build === undefined || !task.rounds.some((round) => round.provider !== undefined)) return;
+    const record = await this.options.store.load(task.build.id).catch(() => undefined);
+    const card = record?.tasks[task.build.n - 1];
+    if (record === undefined || card === undefined || card.worker?.kind !== 'provider' || card.moved !== undefined || card.taskId !== task.id) return;
+    const maxLines = record.settings?.freeDiffMaxLines ?? DEFAULT_FREE_DIFF_MAX_LINES;
+    let rejections: FilterRejection[];
+    try {
+      rejections = filterFreeDiff(await proposalDiff(task.projectDir, task.baseCommit, task.reviewed ?? `refs/heads/${task.branch}`), { area: card.area, maxLines });
+    } catch {
+      rejections = [{ rule: 'notShown' }];
+    }
+    if (rejections.length > 0) {
+      const rules = rejections.slice(0, 20).map((rejection) => ({ rule: rejection.rule, ...(rejection.file === undefined ? {} : { file: cutDetail(rejection.file).slice(0, 300) }) }));
+      throw new BriefstackError('build.freeFiltered', { id: task.id, rules, maxLines });
+    }
   }
 
   /**
@@ -1290,7 +1353,16 @@ export class BuildManager {
       if (provider === undefined) return { missing: worker.name };
       if (!room(provider)) return undefined;
       moved = this.budgetMove(provider, context.states, load.get(provider.name) ?? 0);
-      if (moved === undefined) return { provider, free: true };
+      if (moved === undefined) {
+        // Over the threshold (with a reserve: without one the build pauses first), a free card whose quick review is on
+        // would spend Claude on its review with no bound: it waits for Claude, as a sensitive card does (review of
+        // part 3, I3). With the review off it goes on as approved.
+        if (context.reserve !== undefined && record.settings?.review === true) {
+          if (held !== undefined) held.forClaude = true;
+          return undefined;
+        }
+        return { provider, free: true };
+      }
     }
     // On Claude: as started, moved now, or over the threshold on the reserve.
     const claude = moved === undefined ? {} : { moved };
@@ -1322,6 +1394,12 @@ export class BuildManager {
     const left = workerLimitsOf(provider).dailyRequests - (state?.usedToday ?? 0);
     const perCard = state?.perCard ?? ASSUMED_REQUESTS_PER_CARD;
     return left >= perCard * (running + 1) ? undefined : { from: provider.name, reason: 'budget' };
+  }
+
+  /** The free workers' quality settings for a build starting now (phase 13, M5). */
+  private async freeQualityNow(): Promise<{ freeFixRounds: number; freeDiffMaxLines: number }> {
+    const read = await this.options.freeQuality?.().catch(() => undefined);
+    return { freeFixRounds: read?.fixRounds ?? DEFAULT_FREE_FIX_ROUNDS, freeDiffMaxLines: read?.diffMaxLines ?? DEFAULT_FREE_DIFF_MAX_LINES };
   }
 
   /** The free workers' state (phase 13, M4), or no `states` when the counters cannot be read. */
@@ -1611,6 +1689,8 @@ export class BuildManager {
         lang,
         ...(fix === undefined ? {} : { fix }),
         ...(redo === undefined ? {} : { redo }),
+        // Claude's attempt after a free worker's (phase 13): why that one was discarded.
+        ...(item.moved === undefined || free ? {} : { moved: { reason: item.moved.reason, ...(item.moved.detail === undefined ? {} : { detail: item.moved.detail }) } }),
       }),
       onDenied: (entry: { tool: string; text: string }) => denied.push(entry),
       // A card keeps the provider it started on for all its rounds, its fix rounds and its redo (phase 12).
@@ -1628,7 +1708,12 @@ export class BuildManager {
       }
       if (typeof outcome === 'object') {
         // The free worker's rate limit (phase 13, M4).
-        if (await this.rateLimited(record, n, card, provider as ReserveProvider, outcome.rateLimited)) continue;
+        if ('rateLimited' in outcome) {
+          if (await this.rateLimited(record, n, card, provider as ReserveProvider, outcome.rateLimited)) continue;
+          return;
+        }
+        // Its checks failed past its fix rounds, the filter or the review rejected it (phase 13, M5): Claude redoes it.
+        await this.moveToClaude(record, n, card, (provider as ReserveProvider).name, outcome);
         return;
       }
       // The join failed: the one redo, at the integration head, with a fresh task (the first one discarded).
@@ -1790,6 +1875,123 @@ export class BuildManager {
     return false;
   }
 
+  /**
+   * Gives a free worker's card to Claude, from scratch (phase 13, M5;
+   * BRIEF-phase-13 §2.8): the attempt's task is discarded with its changes,
+   * and the card goes back to the queue with why (`moved`), which Claude's
+   * round reads. Never left hanging: a discard that fails leaves it waiting
+   * with why.
+   */
+  private async moveToClaude(record: BuildRecord, n: number, card: RunningCard, from: string, why: MoveToClaude): Promise<void> {
+    const l = this.liveOf(record.id);
+    if (this.stopping) return;
+    if (l.cancelling) {
+      await this.updateTask(record.id, n, { state: 'cancelled' });
+      return;
+    }
+    const previous = card.taskId;
+    try {
+      if (previous !== undefined) await this.options.tasks.discardForBuild(previous);
+    } catch (error) {
+      if (this.stopping) return;
+      // Why it was rejected stays on the card with the discard's failure (review of part 3, I1); the task's approval
+      // runs the fixed filter again, so a rejected change cannot be approved by hand either.
+      const detail = cutDetail(`${why.detail}\nThe free worker's attempt could not be discarded: ${await this.message(error)}`);
+      await this.updateTask(record.id, n, { state: 'waiting', reason: 'roundFailed', detail });
+      return;
+    }
+    delete card.taskId;
+    const moved: NonNullable<BuildTask['moved']> = {
+      from,
+      reason: why.moveToClaude,
+      detail: cutDetail(why.detail),
+      ...(why.rules === undefined ? {} : { rules: why.rules.slice(0, 20).map((rule) => ({ rule: rule.rule, ...(rule.file === undefined ? {} : { file: cutDetail(rule.file).slice(0, 300) }) })) }),
+      ...(why.note === undefined ? {} : { note: why.note }),
+    };
+    await this.edit(l, record.id, (fresh) => {
+      const next = this.withTask(fresh, n, { state: 'queued', moved });
+      const task = next.tasks[n - 1];
+      if (task !== undefined) {
+        delete task.taskId;
+        delete task.provider;
+        delete task.redo;
+        delete task.join;
+      }
+      return next;
+    });
+  }
+
+  /**
+   * The fixed filter, then the quick review when the start chose it, on a
+   * free worker's card whose checks passed (phase 13, M5): `undefined` when
+   * it may be joined, otherwise why Claude redoes it. The filter has no
+   * switch. A review that cannot run, or that does not say `apto`, rejects
+   * the card: only a reviewed card is joined.
+   */
+  private async freeGate(record: BuildRecord, n: number, task: TaskView): Promise<MoveToClaude | undefined> {
+    const l = this.liveOf(record.id);
+    const settings = record.settings as NonNullable<BuildRecord['settings']>;
+    const item = record.tasks[n - 1] as BuildTask;
+    const maxLines = settings.freeDiffMaxLines ?? DEFAULT_FREE_DIFF_MAX_LINES;
+    let diff: ProposalDiff;
+    try {
+      diff = await proposalDiff(task.projectDir, task.baseCommit, task.reviewed ?? `refs/heads/${task.branch}`);
+    } catch (error) {
+      return { moveToClaude: 'filter', note: 'diffUnreadable', detail: `The change could not be read: ${await this.message(error)}` };
+    }
+    const rejections = filterFreeDiff(diff, { area: item.area, maxLines });
+    if (rejections.length > 0) return { moveToClaude: 'filter', rules: rejections, detail: rejections.map((rejection) => filterText(rejection, maxLines)).join('\n') };
+    if (settings.review !== true) return undefined;
+    // Chosen but with no reviewer here: the change is not reviewed, so it is not joined.
+    if (this.options.reviewer === undefined) return { moveToClaude: 'review', note: 'noReviewer', detail: 'The review could not run: no reviewer is set up.' };
+    const profile = await this.options.profile();
+    const lang = await this.options.lang();
+    const abort = new AbortController();
+    const stop = () => abort.abort();
+    l.wakers.add(stop);
+    // A cancel or a stop that came before the review starts no session (review of part 3, minor 3): a cancel goes on
+    // to the move, which cancels the card; a stop joins nothing.
+    if (this.stopping) {
+      l.wakers.delete(stop);
+      return undefined;
+    }
+    if (l.cancelling) {
+      l.wakers.delete(stop);
+      return { moveToClaude: 'review', note: 'reviewError', detail: 'The build was cancelled before the review.' };
+    }
+    try {
+      const answer = await this.options.reviewer.review({
+        title: item.title,
+        instruction: item.instruction,
+        doneWhen: item.doneWhen,
+        diff: diffAsText(diff),
+        lang,
+        model: profile.model,
+        effort: profile.effort,
+        cwd: this.options.store.planDir(record.id),
+        signal: abort.signal,
+      });
+      const tokens = (answer.usage?.input ?? 0) + (answer.usage?.output ?? 0);
+      // A card reviewed again (its redo after a join that failed) adds to its reviews' count and tokens.
+      const before = (await this.load(record.id)).tasks[n - 1]?.review;
+      await this.updateTask(record.id, n, {
+        review: { verdict: answer.verdict, reasons: answer.reasons.map((reason) => cutDetail(reason)), calls: (before?.calls ?? 0) + 1, tokens: (before?.tokens ?? 0) + tokens },
+      });
+      if (answer.verdict === 'apto') return undefined;
+      if (answer.reasons.length === 0) return { moveToClaude: 'review', note: 'noReason', detail: 'The review said no apto, with no reason.' };
+      return { moveToClaude: 'review', detail: answer.reasons.join('\n') };
+    } catch (error) {
+      if (this.stopping) return undefined;
+      // A review that ran and failed still counts as a call in the summary (review of part 3, minor 1); its tokens are
+      // not known.
+      const before = (await this.load(record.id)).tasks[n - 1]?.review;
+      await this.updateTask(record.id, n, { review: { reasons: [], calls: (before?.calls ?? 0) + 1, tokens: before?.tokens ?? 0 } });
+      return { moveToClaude: 'review', note: 'reviewError', detail: `The review could not run: ${await this.message(error)}` };
+    } finally {
+      l.wakers.delete(stop);
+    }
+  }
+
   /** Records a card its free worker finished (phase 13, M4): applied, with the requests it took there. */
   private async recordFreeCard(id: string, n: number, provider: string): Promise<void> {
     const task = (await this.load(id)).tasks[n - 1];
@@ -1814,7 +2016,7 @@ export class BuildManager {
     providerName?: string,
     /** On its free worker as a fixed slot (phase 13, M4): its requests are kept, and a rate limit ends the attempt. */
     free = false,
-  ): Promise<'done' | JoinFailure | { rateLimited: string }> {
+  ): Promise<'done' | JoinFailure | { rateLimited: string } | MoveToClaude> {
     const l = this.liveOf(record.id);
     const settings = record.settings as NonNullable<BuildRecord['settings']>;
     const item = record.tasks[n - 1] as BuildTask;
@@ -1854,7 +2056,8 @@ export class BuildManager {
     // A cancel that came while the task was starting did not know its id: its round is cancelled now.
     this.cancelIfAsked(l, task.id);
     await this.updateTask(record.id, n, { taskId: task.id });
-    let fixesLeft = settings.fixRounds;
+    // A free worker gets `freeFixRounds` fix rounds of its own (phase 13, M5), then Claude redoes the card.
+    let fixesLeft = free ? (settings.freeFixRounds ?? DEFAULT_FREE_FIX_ROUNDS) : settings.fixRounds;
     for (;;) {
       task = await this.options.tasks.roundSettled(task.id);
       const kept = [...denied];
@@ -1868,6 +2071,8 @@ export class BuildManager {
       // A round its free worker's rate limit refused did no work: it is not counted against the cap of rounds, so the
       // one try again and Claude's attempt after it still fit (phase 13, M4). Each card has at most two such rounds.
       const limited = free && task.state !== 'proposal' && lastRound?.rateLimited !== undefined;
+      // And its tokens (phase 13, M5): input and output, for the summary per worker.
+      const tokens = free ? (lastRound?.claude?.input ?? 0) + (lastRound?.claude?.output ?? 0) : 0;
       await this.edit(l, record.id, (counted) => {
         const before = counted.tasks[n - 1];
         const capped = capDenied(before?.denied ?? [], before?.deniedOmitted ?? 0, kept);
@@ -1876,7 +2081,7 @@ export class BuildManager {
             rounds: (before?.rounds ?? 0) + 1,
             denied: capped.denied,
             ...(capped.deniedOmitted > 0 ? { deniedOmitted: capped.deniedOmitted } : {}),
-            ...(free ? { freeRequests: (before?.freeRequests ?? 0) + requests } : {}),
+            ...(free ? { freeRequests: (before?.freeRequests ?? 0) + requests, freeTokens: (before?.freeTokens ?? 0) + tokens } : {}),
           }),
           roundsRun: counted.roundsRun + (cut || limited ? 0 : 1),
         };
@@ -1889,6 +2094,8 @@ export class BuildManager {
       // The free worker's rate limit, once Claude Code's own retries ran out (phase 13, M4): the card is not left
       // waiting, it is waited out or moved to Claude (`rateLimited`).
       if (limited && lastRound?.rateLimited !== undefined) return { rateLimited: lastRound.rateLimited };
+      // Any other failed round of a free worker (phase 13, M5): Claude redoes the card from scratch, saying why.
+      if (free && task.state !== 'proposal') return { moveToClaude: 'failed', detail: clean(task.error ?? task.state) };
       if (task.state !== 'proposal') {
         await this.updateTask(record.id, n, { state: 'waiting', reason: task.state === 'interrupted' ? 'interrupted' : 'roundFailed', ...(task.error === undefined ? {} : { detail: clean(task.error) }) });
         return 'done';
@@ -1908,6 +2115,7 @@ export class BuildManager {
         await this.updateTask(record.id, n, { state: 'cancelled' });
         return 'done';
       }
+      if (free && task.state !== 'proposal') return { moveToClaude: 'failed', detail: clean(task.error ?? task.state) };
       if (task.state !== 'proposal') {
         await this.updateTask(record.id, n, { state: 'waiting', reason: 'roundFailed', ...(task.error === undefined ? {} : { detail: clean(task.error) }) });
         return 'done';
@@ -1915,8 +2123,21 @@ export class BuildManager {
       const blocking = (task.validations ?? []).filter((validation) => validation.level === 'error');
       const failed = (task.checks ?? []).filter((check) => check.exitCode !== 0 || check.timedOut);
       const reason: WaitReason | undefined = blocking.length > 0 ? 'blocked' : failed.length > 0 ? 'checksFailed' : denied.length > 0 ? 'denied' : undefined;
-      if (reason === undefined) return this.joinCard(record, n, task.id, settings.checks);
+      if (reason === undefined) {
+        // A free worker's card passes the fixed filter, then the quick review when chosen, before its join (phase 13, M5).
+        if (free) {
+          const gate = await this.freeGate(record, n, task);
+          if (gate !== undefined) return gate;
+          if (this.stopping) return 'done';
+        }
+        return this.joinCard(record, n, task.id, settings.checks);
+      }
       const now = await this.load(record.id);
+      // Out of the free worker's fix rounds: Claude redoes the card (phase 13, M5). The cap on rounds still leaves it
+      // waiting, on any worker.
+      if (free && fixesLeft <= 0 && now.roundsRun < settings.maxRounds) {
+        return { moveToClaude: 'failed', detail: clean(failureText({ checks: task.checks ?? [], denied, validations: task.validations ?? [] })) };
+      }
       if (fixesLeft <= 0 || now.roundsRun >= settings.maxRounds) {
         await this.updateTask(record.id, n, { state: 'waiting', reason });
         return 'done';

@@ -11,7 +11,7 @@ import { ConfirmModal, ErrorNote, LoadState, Note, UsageWarningModal, usageWarni
 import { routeHash } from './route.js';
 import { FreeWorkersSwitch } from './workers.js';
 import type { CardWorkerUi, ProviderUi, RoutingUi } from './types.js';
-import type { BuildTaskUi, BuildViewUi, ProjectBuildsUi, QueueItemUi, TaskProposalUi, UsageWarningView } from './types.js';
+import type { BuildTaskUi, BuildViewUi, BuildWorkersSummaryUi, ProjectBuildsUi, QueueItemUi, TaskProposalUi, UsageWarningView } from './types.js';
 
 /**
  * Builds (BRIEF-phase-9 §3): the project page's section with the
@@ -257,6 +257,8 @@ function StartForm({ build, onStarted, defaults, slotsCap }: { build: BuildViewU
   // At the usage threshold (phase 12): pause (`''`, the default) or one of config.json's reserve providers.
   const providers = useLoad<{ providers: ProviderUi[]; subprocessScrub?: boolean }>('/api/providers');
   const [reserve, setReserve] = useState('');
+  // The quick review of free workers' cards (phase 13, M5): on by default.
+  const [review, setReview] = useState(true);
   const [confirm, setConfirm] = useState(false);
   const action = useAction();
   // Phase 13, M2: the server's routing of the cards as they are now (sensitive areas, the project's switch, the
@@ -355,6 +357,8 @@ function StartForm({ build, onStarted, defaults, slotsCap }: { build: BuildViewU
           ...(reserveProvider === undefined ? {} : { reserve: reserveProvider.name }),
           // Each card's worker (phase 13); without the server's routing, none: every card on Claude.
           ...(routing === undefined ? {} : { workers: items.map((item, i) => effectiveWorker(routing, i, item.worker)) }),
+          // The quick review of free workers' cards (phase 13, M5), as chosen; on by default.
+          ...(routing?.freeWorkers === true ? { review } : {}),
           confirm: true,
           ...(noChecks && noChecksConfirmed ? { noChecks: true } : {}),
         }),
@@ -388,6 +392,19 @@ function StartForm({ build, onStarted, defaults, slotsCap }: { build: BuildViewU
           <p class="t-small muted" data-testid="build-workers-budget">
             {t.buildWorkersBudget}
           </p>
+        )}
+        {/* Phase 13, M5: what checks a free worker's card before its join. The fixed filter has no control: it always runs. */}
+        {routing !== undefined && routing.freeWorkers && routing.providers.length > 0 && (
+          <div class="stack-1" data-testid="build-free-quality">
+            <label class="check">
+              <input type="checkbox" checked={review} onChange={(event) => setReview((event.target as HTMLInputElement).checked)} data-testid="build-review" />
+              {t.buildReviewLabel}
+            </label>
+            <p class="t-small muted">{t.buildReviewHelp}</p>
+            <p class="t-small muted" data-testid="build-filter-note">
+              {t.buildFilterNote}
+            </p>
+          </div>
         )}
         {routingError !== undefined && <ErrorNote error={routingError} />}
       </section>
@@ -684,6 +701,28 @@ function Progress({ build }: { build: BuildViewUi }) {
                       </pre>
                     </details>
                   )}
+                  {/* Phase 13, M5: why Claude redid a free worker's card (what failed, the filter found or the review said). */}
+                  {/* The filter's rules and the fixed notes in the page's language (review of part 3, I2); a failure's or
+                      the review's own text as the server kept it. */}
+                  {task.moved?.detail !== undefined && (
+                    <details>
+                      <summary>{t.buildMovedDetail}</summary>
+                      {task.moved.rules !== undefined && task.moved.rules.length > 0 ? (
+                        <ul data-testid="build-task-moved-detail">
+                          {task.moved.rules.map((rule, i) => (
+                            <li key={i}>{t.buildFilterRule(rule.rule, rule.file, build.settings?.freeDiffMaxLines ?? 400)}</li>
+                          ))}
+                        </ul>
+                      ) : task.moved.note !== undefined && task.moved.note !== 'reviewError' ? (
+                        <p data-testid="build-task-moved-detail">{t.buildMovedNote(task.moved.note)}</p>
+                      ) : (
+                        <div data-testid="build-task-moved-detail">
+                          {task.moved.note === 'reviewError' && <p>{t.buildMovedNote('reviewError')}</p>}
+                          <pre class="request request-clip">{task.moved.detail}</pre>
+                        </div>
+                      )}
+                    </details>
+                  )}
                   {task.skippedFor !== undefined && <span>{t.buildSkippedFor(task.skippedFor)}</span>}
                   {task.commit !== undefined && <code>{task.commit.slice(0, 7)}</code>}
                   {task.taskId !== undefined && task.state === 'waiting' && (
@@ -720,6 +759,57 @@ function Progress({ build }: { build: BuildViewUi }) {
 
 // ---- the board (phase 11) ------------------------------------------------------------------------
 
+/**
+ * The summary per free worker (phase 13, M5; BRIEF-phase-13 §2.8): what each
+ * did, what Claude redid and why, its requests and tokens; and the quick
+ * reviews' own Claude use.
+ */
+function WorkersSummary({ summary }: { summary: BuildWorkersSummaryUi }) {
+  const { t, lang } = useApp();
+  return (
+    <section class="card stack-2" aria-labelledby="build-workers-summary-title" data-testid="build-workers-summary">
+      <h2 class="t-2" id="build-workers-summary-title">
+        {t.buildSummaryTitle}
+      </h2>
+      <div class="table-scroll">
+        <table class="table" role="table">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">{t.buildSummaryWorker}</th>
+              <th scope="col" role="columnheader">{t.buildSummaryCards}</th>
+              <th scope="col" role="columnheader">{t.buildSummaryDone}</th>
+              <th scope="col" role="columnheader">{t.buildSummaryRedone}</th>
+              <th scope="col" role="columnheader">{t.buildSummaryFiltered}</th>
+              <th scope="col" role="columnheader">{t.buildSummaryReviewRejected}</th>
+              <th scope="col" role="columnheader">{t.buildSummaryNotStarted}</th>
+              <th scope="col" role="columnheader">{t.buildSummaryRequests}</th>
+              <th scope="col" role="columnheader">{t.buildSummaryTokens}</th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+            {summary.workers.map((row) => (
+              <tr key={row.worker} role="row" data-testid="build-summary-row">
+                <td role="cell" class="td-stack-head">{row.worker}</td>
+                <td role="cell" class="td-mono" data-label={t.buildSummaryCards}>{row.cards}</td>
+                <td role="cell" class="td-mono" data-label={t.buildSummaryDone} data-testid="build-summary-done">{row.done}</td>
+                <td role="cell" class="td-mono" data-label={t.buildSummaryRedone} data-testid="build-summary-redone">{row.redone}</td>
+                <td role="cell" class="td-mono" data-label={t.buildSummaryFiltered} data-testid="build-summary-filtered">{row.filtered}</td>
+                <td role="cell" class="td-mono" data-label={t.buildSummaryReviewRejected} data-testid="build-summary-review-rejected">{row.reviewRejected}</td>
+                <td role="cell" class="td-mono" data-label={t.buildSummaryNotStarted}>{row.notStarted}</td>
+                <td role="cell" class="td-mono" data-label={t.buildSummaryRequests}>{formatCount(row.requests, lang)}</td>
+                <td role="cell" class="td-mono" data-label={t.buildSummaryTokens}>{formatCount(row.tokens, lang)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p class="t-small muted" data-testid="build-summary-review">
+        {t.buildSummaryReview(summary.review.calls, formatCount(summary.review.tokens, lang))}
+      </p>
+    </section>
+  );
+}
+
 /** The started build's cards in columns, read-only, live while it runs. The table below keeps every detail. */
 function Board({ build }: { build: BuildViewUi }) {
   const { t, lang } = useApp();
@@ -735,6 +825,12 @@ function Board({ build }: { build: BuildViewUi }) {
       <p class="sub" data-testid="build-board-reserve">
         {build.settings?.reserve === undefined ? t.buildBoardPauses : t.buildBoardReserve(build.settings.reserve)}
       </p>
+      {/* Phase 13, M5: how the free workers' cards were checked before their join. */}
+      {build.settings?.freeWorkers === true && build.tasks.some((task) => task.worker?.kind === 'provider') && (
+        <p class="sub" data-testid="build-board-review">
+          {build.settings.review === true ? t.buildBoardReviewOn : t.buildBoardReviewOff}
+        </p>
+      )}
       <div class="board-columns">
         {COLUMNS.map((column) => {
           const cards = byColumn.get(column) ?? [];
@@ -1085,6 +1181,7 @@ export function BuildPage({ id }: { id: string }) {
             )}
             {view.tasks.length > 0 && <Board build={view} />}
             {view.tasks.length > 0 && <Progress build={view} />}
+            {view.workersSummary !== undefined && <WorkersSummary summary={view.workersSummary} />}
             {view.tasks.length > 0 && (view.state !== 'discarded' || view.applied !== undefined) && <BuildDiff loaded={diff} />}
           </div>
         </>

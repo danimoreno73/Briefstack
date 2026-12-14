@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { integrationHead } from '../../src/builds/git.js';
 import { BuildManager, type BuildStartInput } from '../../src/builds/manager.js';
 import { FakeBuildPlanner } from '../../src/builds/planner.js';
+import { FakeCardReviewer } from '../../src/builds/reviewer.js';
 import { BuildStore, buildsRoot } from '../../src/builds/store.js';
 import type { PlanOutput, QueueItem } from '../../src/builds/types.js';
 import type { UsageReading } from '../../src/builds/usage.js';
@@ -103,6 +104,8 @@ function setup(options: { usage?: UsageReading[]; provider?: Partial<ReserveProv
     recordCard: (provider, requests) => recordCard(world.home, providerKey(provider), requests, now),
     rateLimitWaitMs: 30,
     now,
+    // Phase 13, M5: the quick review is on by default; here it always says apto.
+    reviewer: new FakeCardReviewer(),
   });
   holder.builds = builds;
   return { builds, tasks, runner, state, switch: sw };

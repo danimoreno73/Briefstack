@@ -1,6 +1,6 @@
 /** Shapes of the server's JSON answers that the UI reads (docs/api.md). */
 
-import type { SensitiveKindUi } from '../i18n/ui.js';
+import type { FilterRuleUi, MoveNoteUi, SensitiveKindUi } from '../i18n/ui.js';
 
 export interface ProjectStatus {
   statusFormat?: number;
@@ -534,12 +534,18 @@ export interface BuildTaskUi extends QueueItemUi {
   worker?: CardWorkerUi;
   /** Why the fixed rule keeps it on Claude (phase 13). */
   sensitive?: SensitiveKindUi;
-  /** It left its free worker for Claude (phase 13, M4): from which, why, and until when the worker is exhausted. */
-  moved?: { from: string; reason: 'budget' | 'exhausted'; until?: string };
+  /**
+   * It left its free worker for Claude (phase 13): from which, why, until when the worker is exhausted (M4), and what
+   * failed, the filter found or the review said (M5).
+   */
+  moved?: { from: string; reason: MoveReasonUi; until?: string; detail?: string; rules?: { rule: FilterRuleUi; file?: string }[]; note?: MoveNoteUi };
   /** Its free worker's rate limits on it (phase 13, M4): the second moves it to Claude. */
   rateLimits?: number;
-  /** The requests its free worker used for it (phase 13, M4). */
+  /** The requests and tokens its free worker used for it (phase 13, M4 and M5). */
   freeRequests?: number;
+  freeTokens?: number;
+  /** The quick review of its free worker's change (phase 13, M5). */
+  review?: { verdict?: 'apto' | 'no apto'; reasons: string[]; calls: number; tokens: number };
   /** Its last join (phase 11). */
   join?: { outcome: 'applied' | 'conflict' | 'checksFailed'; merged: boolean; files?: string[]; checks?: { command: string; exitCode: number | null; timedOut: boolean }[] };
   /** What the server adds from the task itself (M5): its state, checks and Codex calls (tokens as Codex counts them). */
@@ -551,6 +557,15 @@ export interface BuildTaskUi extends QueueItemUi {
     /** Claude's tokens over the task's rounds (step 33): without and with the prompt cache. */
     claudeTokens?: { noCache: number; withCache: number; rounds: number };
   };
+}
+
+/** Why a card left its free worker for Claude (phase 13): M4's `budget` and `exhausted`, M5's `failed`, `filter` and `review`. */
+export type MoveReasonUi = 'budget' | 'exhausted' | 'failed' | 'filter' | 'review';
+
+/** The summary per free worker of a build (phase 13, M5), and its quick reviews' Claude use. */
+export interface BuildWorkersSummaryUi {
+  workers: { worker: string; cards: number; done: number; redone: number; filtered: number; reviewRejected: number; notStarted: number; requests: number; tokens: number }[];
+  review: { calls: number; tokens: number };
 }
 
 /** A build, as `GET /api/builds/:id` gives it (phase 9). */
@@ -566,7 +581,7 @@ export interface BuildViewUi {
   baseCommit?: string;
   plan?: { tasks: QueueItemUi[]; commands: string[]; checks: string[] };
   tasks: BuildTaskUi[];
-  settings?: { limit: number; commands: string[]; checks: string[]; fixRounds: number; maxRounds: number; thresholds: { fiveHour: number; week: number }; slots?: number; reserve?: string; freeWorkers?: true };
+  settings?: { limit: number; commands: string[]; checks: string[]; fixRounds: number; maxRounds: number; thresholds: { fiveHour: number; week: number }; slots?: number; reserve?: string; freeWorkers?: true; review?: boolean; freeFixRounds?: number; freeDiffMaxLines?: number };
   roundsRun: number;
   pause?: { reason: string; at: string; until?: string; fiveHour?: number | null; sevenDay?: number | null; reserveMissing?: string; reserveOff?: true };
   startedAt?: string;
@@ -580,6 +595,8 @@ export interface BuildViewUi {
   waitingSlot?: true;
   /** Interrupted by restarts too many times in a row: it no longer resumes by itself (phase 12). */
   autoResumeStopped?: true;
+  /** Phase 13, M5: the summary per free worker; absent with no card for one. */
+  workersSummary?: BuildWorkersSummaryUi;
 }
 
 export interface ProjectBuildsUi {

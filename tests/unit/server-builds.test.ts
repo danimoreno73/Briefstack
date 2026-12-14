@@ -115,7 +115,12 @@ describe('build routes', () => {
     // No checks: the body must say the user confirmed it (step 33).
     expect(await call('POST', `/api/builds/${id}/start`, { ...body, confirm: true })).toMatchObject({ status: 400, json: { code: 'build.invalidStart', params: { items: [{ key: 'noChecks' }] } } });
     expect((await call('POST', `/api/builds/${id}/start`, { ...body, confirm: true, noChecks: false })).status).toBe(400);
-    const started = await call('POST', `/api/builds/${id}/start`, { ...body, confirm: true, noChecks: true });
+    // Phase 13, M5: the quick review is a boolean; the fixed filter has no field, so nothing can turn it off.
+    expect(await call('POST', `/api/builds/${id}/start`, { ...body, confirm: true, noChecks: true, review: 'no' })).toMatchObject({ status: 400, json: { code: 'web.invalidBody' } });
+    for (const off of [{ filter: false }, { freeFilter: false }, { freeDiffMaxLines: 100_000 }]) {
+      expect(await call('POST', `/api/builds/${id}/start`, { ...body, confirm: true, noChecks: true, ...off })).toMatchObject({ status: 400, json: { code: 'web.invalidBody' } });
+    }
+    const started = await call('POST', `/api/builds/${id}/start`, { ...body, confirm: true, noChecks: true, review: false });
     expect(started).toMatchObject({ status: 200, json: { state: 'running', settings: { limit: 1, commands: ['npm test'] } } });
     await builds.idle(id);
     expect((await call('GET', `/api/builds/${id}`)).json).toMatchObject({ state: 'finished', tasks: [{ state: 'applied' }] });

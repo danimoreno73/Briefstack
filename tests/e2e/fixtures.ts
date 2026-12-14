@@ -38,6 +38,7 @@ import { realImplementSystem } from '../../src/creation/implementSystem.js';
 import { fakeCodex } from '../codexWorld.js';
 import type { BuildManager } from '../../src/builds/manager.js';
 import { FakeBuildPlanner } from '../../src/builds/planner.js';
+import { FakeCardReviewer, type ReviewOutput, type ReviewRun } from '../../src/builds/reviewer.js';
 import type { PlanOutput } from '../../src/builds/types.js';
 import type { UsageReading } from '../../src/builds/usage.js';
 import { createWebBuilds } from '../../src/builds/wiring.js';
@@ -141,6 +142,8 @@ export interface AppOptions {
   buildUsage?: UsageReading[];
   /** How long a card waits after its free worker's first rate limit (phase 13, M4); a minute by default. */
   rateLimitWaitMs?: number;
+  /** What the fake quick review answers for free workers' cards (phase 13, M5); `apto` by default. */
+  buildReview?: ReviewOutput | ((run: ReviewRun) => ReviewOutput);
   /**
    * Server mode (phase 12) with this access secret: `url` is the loopback
    * address with no token (the page asks for the secret). Local mode by default.
@@ -335,7 +338,7 @@ export async function startApp(options: AppOptions = {}): Promise<{ app: App; st
   const codex = new CodexService({ pathEnv, locate: () => fakeCodex(codexLog, options.codexScenario) });
   holderCodex.value = codex;
   const holderBuilds: { value?: BuildManager } = {};
-  const tasks = await createWebTasks({ pathEnv, repoDir, lang: 'en', runner: taskRunner, creations: manager, codex, buildOn: async (slug) => holderBuilds.value?.holder(slug), buildDrives: (id) => holderBuilds.value?.drives(id) ?? false });
+  const tasks = await createWebTasks({ pathEnv, repoDir, lang: 'en', runner: taskRunner, creations: manager, codex, buildOn: async (slug) => holderBuilds.value?.holder(slug), buildDrives: (id) => holderBuilds.value?.drives(id) ?? false, buildApproval: async (task) => holderBuilds.value?.approval(task) });
   holderTasks.value = tasks;
   // Builds (phase 9) over the fake planner; the plan readings are the test's, never a real one.
   const buildPlanner = new FakeBuildPlanner(options.buildPlan ?? BUILD_PLAN, 100);
@@ -349,6 +352,8 @@ export async function startApp(options: AppOptions = {}): Promise<{ app: App; st
     planner: buildPlanner,
     usage: options.buildUsage === undefined ? null : async () => buildReadings.shift() ?? { kind: 'unavailable' },
     ...(options.rateLimitWaitMs === undefined ? {} : { rateLimitWaitMs: options.rateLimitWaitMs }),
+    // Phase 13, M5: the quick review is always the fake one here, never a Claude session.
+    reviewer: new FakeCardReviewer(options.buildReview ?? { verdict: 'apto', reasons: [] }),
   });
   holderBuilds.value = builds;
   const serverMode =

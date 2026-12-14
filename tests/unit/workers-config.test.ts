@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { codexWorkerOf, parseConfig, parseCodexWorker } from '../../src/config/index.js';
+import { DEFAULT_FREE_DIFF_MAX_LINES } from '../../src/builds/freeFilter.js';
+import { codexWorkerOf, DEFAULT_FREE_FIX_ROUNDS, freeQualityOf, parseConfig, parseCodexWorker } from '../../src/config/index.js';
 import { DEFAULT_WORKER_DAILY_REQUESTS, DEFAULT_WORKER_MAX_CARDS } from '../../src/config/limits.js';
 import { parseReserveProviders, providerView, workerLimitsOf } from '../../src/providers/config.js';
 
@@ -50,5 +51,30 @@ describe('Codex as a free worker of builds', () => {
   it.each([true, 'on', [], {}, { enabled: 'yes' }, { enabled: true, maxCards: 9 }, { enabled: true, dailyRequests: 0 }, { enabled: true, other: 1 }])('refuses %o as a config error', (bad) => {
     expect(parseCodexWorker(bad)).toBeUndefined();
     expect(() => parseConfig(JSON.stringify({ codexWorker: bad }), 'config.json')).toThrow(expect.objectContaining({ code: 'config.invalidField', params: expect.objectContaining({ field: 'codexWorker', expected: 'codexWorker' }) }));
+  });
+});
+
+// Phase 13, M5: a free worker's fix rounds and its diff's line cap; the filter itself has no setting.
+describe('free workers\' quality settings', () => {
+  it('default to one fix round and the filter\'s 400 lines, and take what config.json says', () => {
+    expect(DEFAULT_FREE_FIX_ROUNDS).toBe(1);
+    expect(DEFAULT_FREE_DIFF_MAX_LINES).toBe(400);
+    expect(freeQualityOf(parseConfig('{}', 'config.json'), DEFAULT_FREE_DIFF_MAX_LINES)).toEqual({ fixRounds: 1, diffMaxLines: 400 });
+    const set = parseConfig(JSON.stringify({ freeFixRounds: 0, freeDiffMaxLines: 1200 }), 'config.json');
+    expect(freeQualityOf(set, DEFAULT_FREE_DIFF_MAX_LINES)).toEqual({ fixRounds: 0, diffMaxLines: 1200 });
+    expect(parseConfig(JSON.stringify({ freeFixRounds: 2 }), 'config.json').freeFixRounds).toBe(2);
+  });
+
+  it.each([
+    ['freeFixRounds', 3],
+    ['freeFixRounds', -1],
+    ['freeFixRounds', 1.5],
+    ['freeFixRounds', '1'],
+    ['freeDiffMaxLines', 0],
+    ['freeDiffMaxLines', 100_001],
+    ['freeDiffMaxLines', 2.5],
+    ['freeDiffMaxLines', '400'],
+  ])('refuses %s: %o as a config error', (field, bad) => {
+    expect(() => parseConfig(JSON.stringify({ [field]: bad }), 'config.json')).toThrow(expect.objectContaining({ code: 'config.invalidField', params: expect.objectContaining({ field, expected: field }) }));
   });
 });

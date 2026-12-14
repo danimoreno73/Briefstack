@@ -1,4 +1,6 @@
-import { buildsSettingsOf, maxActiveCreationsOf, reserveProvidersOf, type PathEnv } from '../config/index.js';
+import { buildsSettingsOf, freeQualityOf, maxActiveCreationsOf, reserveProvidersOf, type PathEnv } from '../config/index.js';
+import { DEFAULT_FREE_DIFF_MAX_LINES } from './freeFilter.js';
+import { SdkCardReviewer, type CardReviewer } from './reviewer.js';
 import type { Lang } from '../i18n/index.js';
 import { PACKAGE_ROOT } from '../packageRoot.js';
 import type { TaskManager } from '../tasks/manager.js';
@@ -24,6 +26,8 @@ export interface WebBuildOptions {
   creations?: { activeIds(): readonly string[]; folderHolder(dir: string): string | undefined | Promise<string | undefined> } | undefined;
   /** How long a card waits after a free worker's first rate limit (phase 13, M4); one minute by default, the e2e tests shorten it. */
   rateLimitWaitMs?: number | undefined;
+  /** The quick review of free workers' cards (phase 13, M5): the real one by default; tests pass the fake one. */
+  reviewer?: CardReviewer | undefined;
 }
 
 /** The build manager `briefstack web` gives the server: builds under `<home>/builds`, the task manager it drives, the profile and the limit read at each start. */
@@ -62,6 +66,9 @@ export async function createWebBuilds(options: WebBuildOptions): Promise<BuildMa
     markExhausted: (provider, until) => markExhausted(paths.home, providerKey(provider), until),
     recordCard: (provider, requests) => recordCard(paths.home, providerKey(provider), requests),
     ...(options.rateLimitWaitMs === undefined ? {} : { rateLimitWaitMs: options.rateLimitWaitMs }),
+    // Phase 13, M5: the quick review (one Claude call with no tools) and config.json's free fix rounds and diff cap.
+    reviewer: options.reviewer ?? new SdkCardReviewer({ pathEnv }),
+    freeQuality: async () => freeQualityOf((await read()).config, DEFAULT_FREE_DIFF_MAX_LINES),
     pathEnv,
     ...(usage === undefined ? {} : { usage }),
     ...(options.creations === undefined

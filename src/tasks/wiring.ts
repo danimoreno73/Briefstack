@@ -27,6 +27,8 @@ export interface WebTaskOptions {
   buildOn?: ((project: string) => Promise<string | undefined>) | undefined;
   /** Whether a build's loop drives a task now (phase 9): the user's actions on it are refused meanwhile. */
   buildDrives?: ((taskId: string) => boolean) | undefined;
+  /** A build may refuse the user's approval of its task (phase 13, M5: a free worker's change passes the fixed filter). */
+  buildApproval?: ((task: TaskRecord) => Promise<void>) | undefined;
 }
 
 /** The active usage profile's name and `work` entry, read when a task starts. */
@@ -65,5 +67,6 @@ export async function createWebTasks(options: WebTaskOptions): Promise<TaskManag
     ...(options.codex === undefined ? {} : { codex: () => (options.codex as CodexService).session() }),
     ...(options.buildOn === undefined ? {} : { buildOn: options.buildOn }),
     ...(options.buildDrives === undefined ? {} : { buildDrives: options.buildDrives }),
+    ...(options.buildApproval === undefined ? {} : { buildApproval: options.buildApproval }),
   });
 }

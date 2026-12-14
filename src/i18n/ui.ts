@@ -58,7 +58,12 @@ export interface StartIssueFacts {
 }
 
 /** Why the fixed rule keeps a card on Claude (phase 13; `SENSITIVE_KINDS` in src/builds/sensitive.ts). */
-export type SensitiveKindUi = 'wholeProject' | 'guard' | 'signIn' | 'secrets' | 'ci' | 'dependencies' | 'realScripts' | 'unlisted';
+/** The fixed filter's rules (phase 13, M5; `FILTER_RULES` in src/builds/freeFilter.ts). */
+export type FilterRuleUi = 'outsideArea' | 'sensitive' | 'testsRemoved' | 'testsSkipped' | 'suppression' | 'checksConfig' | 'tooLarge' | 'notShown';
+/** A move's fixed explanation (phase 13, M5; `MOVE_NOTES` in src/builds/types.ts). */
+export type MoveNoteUi = 'diffUnreadable' | 'noReviewer' | 'reviewError' | 'noReason';
+
+export type SensitiveKindUi ='wholeProject' | 'guard' | 'signIn' | 'secrets' | 'ci' | 'dependencies' | 'realScripts' | 'unlisted';
 
 const SENSITIVE_TEXT: Readonly<Record<'en' | 'es', Readonly<Record<SensitiveKindUi, string>>>> = {
   en: {
@@ -793,8 +798,53 @@ export const uiMessages = defineCatalogue({
     buildWorkerNormal: 'Planner: normal',
     buildCardWorker: (name: string) => `Worker: ${name}`,
     buildCardRanOn: (name: string) => `ran on ${name}`,
-    buildCardMoved: (from: string, reason: 'budget' | 'exhausted', until: string | undefined) =>
-      reason === 'exhausted' ? `${from} exhausted${until === undefined ? '' : ` until ${until}`} → Claude` : `${from} without requests left today for a whole card → Claude`,
+    buildCardMoved: (from: string, reason: 'budget' | 'exhausted' | 'failed' | 'filter' | 'review', until: string | undefined) =>
+      ({
+        exhausted: `${from} exhausted${until === undefined ? '' : ` until ${until}`} → Claude`,
+        budget: `${from} without requests left today for a whole card → Claude`,
+        failed: `${from} could not finish it (its rounds or checks failed) → Claude`,
+        filter: `${from}'s change rejected by the fixed filter → Claude`,
+        review: `${from}'s change not accepted by the review → Claude`,
+      })[reason],
+    buildMovedDetail: 'Why Claude redid it',
+    buildReviewLabel: 'Review each free worker\'s change with Claude before it is joined',
+    buildReviewHelp:
+      'One short Claude call per card, with no tools: it reads the card and its diff and answers fit or not fit. Not fit, Claude redoes the card from scratch. It uses a little of the plan; Claude\'s own cards are never reviewed.',
+    buildFilterNote:
+      'A fixed filter always checks a free worker\'s change before it is joined, and cannot be turned off: no file outside its area or in a sensitive one, no fewer test cases than before and no added skip, no added lint or type suppression, no change to the checks\' configuration, and no diff over the line cap in config.json. A rejected change is redone by Claude.',
+    buildBoardReviewOn: 'Free workers\' changes pass the fixed filter and a quick Claude review before they are joined.',
+    buildBoardReviewOff: 'Free workers\' changes pass the fixed filter before they are joined; the quick review is off.',
+    buildFilterRule: (rule: FilterRuleUi, file: string | undefined, maxLines: number) => {
+      const where = file === undefined ? '' : ` (${file})`;
+      return {
+        outsideArea: `It changed a file outside the card's area${where}.`,
+        sensitive: `It changed a file in a sensitive area${where}.`,
+        testsRemoved: `It removed tests${where}.`,
+        testsSkipped: `It skipped, focused or left a test to do${where}.`,
+        suppression: `It added a lint or type suppression${where}.`,
+        checksConfig: `It changed the checks' configuration${where}.`,
+        tooLarge: `It changed more than ${maxLines} lines.`,
+        notShown: `It changed a file that cannot be read as text${where}.`,
+      }[rule];
+    },
+    buildMovedNote: (note: MoveNoteUi) =>
+      ({
+        diffUnreadable: 'The change could not be read, so the filter could not pass it.',
+        noReviewer: 'The quick review could not run: no reviewer is set up.',
+        reviewError: 'The quick review could not run.',
+        noReason: 'The quick review said not fit, with no reason.',
+      })[note],
+    buildSummaryTitle: 'Free workers in this build',
+    buildSummaryWorker: 'Worker',
+    buildSummaryCards: 'Cards',
+    buildSummaryDone: 'Done',
+    buildSummaryRedone: 'Redone by Claude',
+    buildSummaryFiltered: 'Rejected by the filter',
+    buildSummaryReviewRejected: 'Not accepted by the review',
+    buildSummaryNotStarted: 'Not started there',
+    buildSummaryRequests: 'Requests',
+    buildSummaryTokens: 'Tokens',
+    buildSummaryReview: (calls: number, tokens: string) => (calls === 0 ? 'No quick review ran.' : `Quick reviews on Claude: ${calls}, ${tokens} tokens.`),
     buildCardRateLimited: (from: string) => `${from} hit its rate limit: trying again in a minute`,
     workerExhaustedUntil: (when: string) => `Exhausted until ${when}`,
     workerPerCard: (perCard: number, cards: number) => (cards === 0 ? `A card is assumed to need ${perCard} requests` : `A card needs ${perCard} requests (the mean of ${cards} cards, with a margin)`),
@@ -2307,8 +2357,53 @@ export const uiMessages = defineCatalogue({
     buildWorkerNormal: 'Planificador: normal',
     buildCardWorker: (name: string) => `Trabajador: ${name}`,
     buildCardRanOn: (name: string) => `ejecutada en ${name}`,
-    buildCardMoved: (from: string, reason: 'budget' | 'exhausted', until: string | undefined) =>
-      reason === 'exhausted' ? `${from} agotado${until === undefined ? '' : ` hasta ${until}`} → Claude` : `${from} sin peticiones para una tarjeta entera hoy → Claude`,
+    buildCardMoved: (from: string, reason: 'budget' | 'exhausted' | 'failed' | 'filter' | 'review', until: string | undefined) =>
+      ({
+        exhausted: `${from} agotado${until === undefined ? '' : ` hasta ${until}`} → Claude`,
+        budget: `${from} sin peticiones para una tarjeta entera hoy → Claude`,
+        failed: `${from} no pudo terminarla (fallaron sus rondas o comprobaciones) → Claude`,
+        filter: `el filtro fijo rechazó el cambio de ${from} → Claude`,
+        review: `la revisión no aceptó el cambio de ${from} → Claude`,
+      })[reason],
+    buildMovedDetail: 'Por qué la rehízo Claude',
+    buildReviewLabel: 'Revisar con Claude el cambio de cada trabajador gratuito antes de unirlo',
+    buildReviewHelp:
+      'Una llamada corta a Claude por tarjeta, sin herramientas: lee la tarjeta y su diff y responde apto o no apto. Si no es apto, Claude rehace la tarjeta desde cero. Usa un poco del plan; las tarjetas de Claude nunca se revisan.',
+    buildFilterNote:
+      'Un filtro fijo revisa siempre el cambio de un trabajador gratuito antes de unirlo, y no se puede apagar: ningún fichero fuera de su área ni en una zona sensible, no menos casos de test que antes ni ninguno saltado, ninguna supresión de lint o de tipos añadida, ningún cambio en la configuración de las comprobaciones y ningún diff por encima del tope de líneas de config.json. Un cambio rechazado lo rehace Claude.',
+    buildBoardReviewOn: 'Los cambios de los trabajadores gratuitos pasan el filtro fijo y una revisión rápida de Claude antes de unirse.',
+    buildBoardReviewOff: 'Los cambios de los trabajadores gratuitos pasan el filtro fijo antes de unirse; la revisión rápida está apagada.',
+    buildFilterRule: (rule: FilterRuleUi, file: string | undefined, maxLines: number) => {
+      const where = file === undefined ? '' : ` (${file})`;
+      return {
+        outsideArea: `Cambió un fichero fuera del área de la tarjeta${where}.`,
+        sensitive: `Cambió un fichero en una zona sensible${where}.`,
+        testsRemoved: `Quitó tests${where}.`,
+        testsSkipped: `Saltó, aisló o dejó pendiente un test${where}.`,
+        suppression: `Añadió una supresión de lint o de tipos${where}.`,
+        checksConfig: `Cambió la configuración de las comprobaciones${where}.`,
+        tooLarge: `Cambió más de ${maxLines} líneas.`,
+        notShown: `Cambió un fichero que no se puede leer como texto${where}.`,
+      }[rule];
+    },
+    buildMovedNote: (note: MoveNoteUi) =>
+      ({
+        diffUnreadable: 'No se pudo leer el cambio, así que el filtro no podía dejarlo pasar.',
+        noReviewer: 'La revisión rápida no pudo hacerse: no hay revisor configurado.',
+        reviewError: 'La revisión rápida no pudo hacerse.',
+        noReason: 'La revisión rápida dijo no apto, sin motivo.',
+      })[note],
+    buildSummaryTitle: 'Trabajadores gratuitos en este build',
+    buildSummaryWorker: 'Trabajador',
+    buildSummaryCards: 'Tarjetas',
+    buildSummaryDone: 'Hechas',
+    buildSummaryRedone: 'Rehechas por Claude',
+    buildSummaryFiltered: 'Rechazadas por el filtro',
+    buildSummaryReviewRejected: 'No aceptadas en la revisión',
+    buildSummaryNotStarted: 'No empezadas allí',
+    buildSummaryRequests: 'Peticiones',
+    buildSummaryTokens: 'Tokens',
+    buildSummaryReview: (calls: number, tokens: string) => (calls === 0 ? 'No se hizo ninguna revisión rápida.' : `Revisiones rápidas en Claude: ${calls}, ${tokens} tokens.`),
     buildCardRateLimited: (from: string) => `${from} llegó a su límite de peticiones: se reintenta en un minuto`,
     workerExhaustedUntil: (when: string) => `Agotado hasta ${when}`,
     workerPerCard: (perCard: number, cards: number) => (cards === 0 ? `Se supone que una tarjeta necesita ${perCard} peticiones` : `Una tarjeta necesita ${perCard} peticiones (la media de ${cards} tarjetas, con margen)`),

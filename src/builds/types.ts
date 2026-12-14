@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { EFFORT_LEVELS } from '../models.js';
 import { SLUG_RE } from '../spec/schema.js';
 import { buildBranchOf, TASK_ID_RE } from '../tasks/types.js';
+import { FILTER_RULES, MAX_FREE_DIFF_LINES } from './freeFilter.js';
 import { SENSITIVE_KINDS } from './sensitive.js';
 
 /**
@@ -223,10 +224,17 @@ export type WaitReason = (typeof WAIT_REASONS)[number];
  * §2.7): `budget`, the worker had not enough requests left for a whole card
  * (or its counters could not be read) when the card was to start;
  * `exhausted`, its rate limit refused the card twice, or it is exhausted
- * until its limit resets.
+ * until its limit resets. Phase 13, M5 (§2.8): `failed`, a round or its
+ * checks failed past the worker's fix rounds; `filter`, the fixed filter
+ * rejected its diff; `review`, the quick review said `no apto` (or could
+ * not run).
  */
-export const MOVE_REASONS = ['budget', 'exhausted'] as const;
+export const MOVE_REASONS = ['budget', 'exhausted', 'failed', 'filter', 'review'] as const;
 export type MoveReason = (typeof MOVE_REASONS)[number];
+
+/** A move's fixed explanation, which the page translates (phase 13, M5; review of part 3, I2). */
+export const MOVE_NOTES = ['diffUnreadable', 'noReviewer', 'reviewError', 'noReason'] as const;
+export type MoveNote = (typeof MOVE_NOTES)[number];
 
 const buildTaskSchema = z.object({
   /** 1, 2, 3…: its place in the queue. */
@@ -269,7 +277,24 @@ const buildTaskSchema = z.object({
    * and until when it is exhausted (`exhausted`). It then runs on Claude from
    * scratch, its free worker's changes discarded.
    */
-  moved: z.object({ from: z.string(), reason: z.enum(MOVE_REASONS), until: z.string().optional() }).optional(),
+  moved: z
+    .object({
+      from: z.string(),
+      reason: z.enum(MOVE_REASONS),
+      until: z.string().optional(),
+      /** What failed, the filter found or the review said, in English for Claude's redo (phase 13, M5). */
+      detail: z.string().max(1500).optional(),
+      /** The filter's rules broken, for the page to say in the user's language (review of part 3, I2). */
+      rules: z.array(z.object({ rule: z.enum(FILTER_RULES), file: z.string().max(300).optional() })).max(20).optional(),
+      /** Why with no verdict to show (review of part 3, I2): the diff unreadable, no reviewer, a review that failed or gave no reason. */
+      note: z.enum(MOVE_NOTES).optional(),
+    })
+    .optional(),
+  /** Tokens its free worker used for it (phase 13, M5): input and output, for the summary. */
+  freeTokens: z.int().min(0).optional(),
+  /** The quick review of its free worker's change (phase 13, M5): the verdict, its reasons and the Claude tokens it used. */
+  // `verdict` absent: the last review failed, with no verdict (review of part 3, minor 1).
+  review: z.object({ verdict: z.enum(['apto', 'no apto']).optional(), reasons: z.array(z.string()).max(10), calls: z.int().min(1), tokens: z.int().min(0) }).optional(),
   /** Rate limits its free worker hit on this card (phase 13, M4): the first is waited out, the second moves it. */
   rateLimits: z.int().min(1).optional(),
   /** Requests its free worker sent for it (phase 13, M4), over its attempts there: the worker's measured mean and the summary. */
@@ -312,6 +337,14 @@ export const buildSettingsSchema = z.object({
   reserve: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/).optional(),
   /** The project's free workers were on at the start (phase 13): each provider's most cards at once then holds for the build's cards on it. */
   freeWorkers: z.literal(true).optional(),
+  /**
+   * Phase 13, M5: the quick Claude review of free workers' cards, as chosen
+   * at the start (`true`: on); absent in builds started before, and off.
+   */
+  review: z.boolean().optional(),
+  /** Phase 13, M5: `config.json`'s `freeFixRounds` and `freeDiffMaxLines` when the build started, so a running build keeps them. */
+  freeFixRounds: z.int().min(0).max(2).optional(),
+  freeDiffMaxLines: z.int().min(1).max(MAX_FREE_DIFF_LINES).optional(),
 });
 export type BuildSettings = z.infer<typeof buildSettingsSchema>;
 

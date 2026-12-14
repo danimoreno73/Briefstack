@@ -3,6 +3,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { BuildManager, type BuildStartInput } from '../../src/builds/manager.js';
 import { FakeBuildPlanner } from '../../src/builds/planner.js';
+import { FakeCardReviewer } from '../../src/builds/reviewer.js';
 import { BuildStore, buildsRoot } from '../../src/builds/store.js';
 import type { CardWorker, PlanOutput, QueueItem } from '../../src/builds/types.js';
 import type { UsageReading } from '../../src/builds/usage.js';
@@ -100,6 +101,8 @@ function setup(options: { usage?: UsageReading[]; providers?: () => ReserveProvi
     freeWorkers: async () => state.on,
     providerUse: async () => options.use ?? new Map(),
     countRequests: (provider, count) => counted.push([provider, count]),
+    // Phase 13, M5: the quick review is on by default; here it always says apto.
+    reviewer: new FakeCardReviewer(),
   });
   holder.builds = builds;
   return { builds, tasks, runner, switch: state, counted };
