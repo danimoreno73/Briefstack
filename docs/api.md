@@ -1200,6 +1200,55 @@ goes back to the queue for Claude, from scratch, with `moved` (`reason:
 against `maxRounds`. `freeRequests` is the requests its free worker used
 for the card.
 
+Phase 13, M5 (BRIEF-phase-13 §2.8): the body may carry `"review": false`
+to turn off the quick review of free workers' cards (absent: on). No field
+turns the fixed filter off: the body is strict, so an unknown key such as
+`filter` is `400 web.invalidBody`. A build started with the switch on
+records `settings.review` and `config.json`'s `freeFixRounds` (0 to 2,
+default 1) and `freeDiffMaxLines` (1 to 100000, default 400) as
+`settings.freeFixRounds` and `settings.freeDiffMaxLines`, kept for its
+whole run; `maxRounds` leaves room for each free card's own rounds and
+Claude's redo. Only a free worker's fixed-slot cards are concerned; Claude's
+cards and phase 12's reserve at the threshold are unchanged. On a free
+worker, a card's failed checks get `freeFixRounds` fix rounds there; any
+other failed round, or checks still failing, sends it to Claude. Once its
+checks pass, the fixed filter (`src/builds/freeFilter.ts`) reads its diff
+against its base and rejects it when it touches a file outside the card's
+area (the area is a boundary here) or in a sensitive area, removes test
+cases or adds `skip`, `only`, `todo` and their kin, adds `eslint-disable`,
+`@ts-ignore`, `@ts-expect-error` or another suppression, touches the
+checks' configuration (lint, tsconfig, the test runners', CI, `package.json`),
+changes more than `freeDiffMaxLines` lines, or holds a file the diff cannot
+show. Then, with `settings.review`, one Claude call with no tools gets the
+card's title, instruction, done-when and diff and answers `apto` or `no
+apto` with reasons; a review that cannot run counts as `no apto`. Each
+rejection discards the free worker's task and puts the card back in the
+queue for Claude, from scratch, with `moved: { "from", "reason": "failed" |
+"filter" | "review", "detail", "rules"?, "note"? }` (`detail` redacted,
+without absolute paths, at most 1500 characters, in English: the failure,
+the filter's rules or the review's reasons, which Claude's round reads as
+data between marker lines with a random tag; `rules` the filter's `{ rule,
+file? }`, `rule` one of `outsideArea`, `sensitive`, `testsRemoved`,
+`testsSkipped`, `suppression`, `checksConfig`, `tooLarge`, `notShown`, and
+`note` one of `diffUnreadable`, `noReviewer`, `reviewError`, `noReason`,
+which the page says in the user's language). A card also carries
+`freeTokens` (its free worker's input and output tokens) and `review: {
+verdict?, reasons, calls, tokens }` (`verdict` absent when the last review
+failed; a failed review counts as a call, its tokens unknown). Over the
+threshold with a reserve, a free card whose review is on does not start: it
+waits for Claude, as a sensitive card does, since its review would spend
+Claude (the build pauses for the usage when nothing else can start); with
+the review off it goes on as approved. A free worker's change left waiting
+with its task open (a stop during its review, the cap of rounds, a discard
+that failed) still passes the fixed filter when the user approves it by
+hand (`POST /api/tasks/:id/approve`): one it rejects, or cannot read, is
+refused with `409 build.freeFiltered { id, rules, maxLines }`; the user's
+approval stands in for the review. The build's view adds `workersSummary:
+{ workers: [{ worker, cards, done, redone, filtered, reviewRejected,
+notStarted, requests, tokens }], review: { calls, tokens } }` when a card
+was given to a free worker, computed from the cards, so it reads the same
+after a restart.
+
 ### `POST /api/builds/:id/routing`
 
 Phase 13, M2: the start page's proposal for a `planned` build (`409

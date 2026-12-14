@@ -9975,3 +9975,106 @@ Step 47, M4 (budgets, 429 handling, the fall back to Claude, Codex's limit):
     page's select still lists an exhausted provider (with its requests
     left) for a card moved there by hand, and the card then starts on
     Claude with why.
+
+Step 47, M5 (the quality of a free worker's card, BRIEF-phase-13 §2.8):
+
+- **Only a free worker's fixed-slot cards.** `freeFixRounds`, the filter
+  and the review apply to the cards the start gave a free worker. Claude's
+  cards are unchanged (the brief), and so is phase 12's reserve at the
+  threshold: its cards are Claude's cards run elsewhere, with the build's
+  `fixRounds` and no filter, as in 1.4.x. Filtering them would change
+  phase 12 without the user's say; left open for the user. So a card the
+  filter or the review rejected may, over the threshold, run on the reserve
+  (another provider: never the one it left), with no filter there.
+- **The size cap: 400 changed lines** (added plus removed,
+  `DEFAULT_FREE_DIFF_MAX_LINES`, `freeDiffMaxLines` in `config.json`, 1 to
+  100000). A `simple` card is a small mechanical change in one area: a page,
+  a bounded function with its tests, a document. 400 lines hold such a
+  change with its tests; a change past it was not simple, and Claude does
+  it better. A file the diff cannot show (binary, a link, a submodule, too
+  large) or files past the diff's list are rejected too: the filter cannot
+  read them.
+- **The filter's rules, read conservatively:** the area is a boundary (a
+  file under none of the card's paths is outside; a card without an area
+  is outside any); "deletes tests" is more test-case lines removed than
+  added (`it(`, `test(`, `describe(`, `def test_`…), so a rename passes;
+  `skip`, `only`, `todo` include their kin (`fixme`, `skipIf`, `xit`,
+  `fit`, pytest's `skip`/`xfail`); suppressions include `@ts-nocheck`,
+  `biome-ignore`, `oxlint-disable`, `noqa`, `type: ignore` and `pylint:
+  disable`; the checks' configuration is lint, formatter, tsconfig and the
+  test runners' files by name anywhere, plus CI and `package.json`, which
+  the sensitive rule already names. Every rule broken is listed in the
+  card's `detail`; the first one leads.
+- **No field turns the filter off**, in the API or on the page: the start
+  body is strict, so `filter: false` and the like are `400
+  web.invalidBody`, and `freeDiffMaxLines` is read only from `config.json`
+  at the start.
+- **`freeFixRounds`: 0 to 2, default 1**, read from `config.json` at the
+  start and kept in the build's settings, as `fixRounds` is. A free
+  worker's round that fails for another reason than its checks (not a 429)
+  goes to Claude at once, with no fix round: a fix round answers failed
+  checks.
+- **`maxRounds` leaves room** for each free card's own rounds and Claude's
+  redo (`freeCards × (1 + freeFixRounds)`, doubled with several slots, under
+  `roundsCap`), so a rejection does not leave a card waiting on the cap. A
+  free card that reaches the cap anyway waits, as any card does.
+- **The review**: on by default (`review` absent is on), one session with
+  no tools (as the planner's: `tools: []`, no MCP, no setting sources,
+  every tool refused but the structured output) in the build's plan folder,
+  with the profile's model and effort; the card and its diff go as data
+  between markers with a random tag; the diff is cut at 60000 characters.
+  **A review that cannot run counts as `no apto`** (Claude redoes the
+  card): only a reviewed card is joined, which costs Claude, never quality.
+  A stop during the review joins nothing: the card is left waiting for the
+  user with its task open, as any card a stop cut short between its checks
+  and its join (it is not started again by itself). A card joined after a
+  redo is reviewed again; its calls and tokens add up.
+- **The review's Claude use is counted in the build's summary**: calls
+  (a failed review included, its tokens unknown) and input plus output
+  tokens.
+- **After part 3's review (step 47):**
+  - **Over the threshold with a reserve, a free card whose review is on
+    does not start: it waits for Claude**, as a sensitive card does, and the
+    build pauses for the usage when nothing else can start. The review is a
+    Claude call, and the reserve lets free cards go on past the threshold:
+    without this, each would spend the plan the threshold protects, with no
+    bound. With the review off the card goes on as approved (M2). A card
+    already running when the threshold is crossed still gets its review, as
+    a running Claude card finishes its round. A question for the user: keep
+    this, or let the reviews run past the threshold.
+  - **A free worker's change approved by hand passes the fixed filter**
+    (`BuildManager.approval`, called by the task manager before it applies
+    a build's task): a change left waiting with its task open (a stop
+    during its review, the cap of rounds, a discard that failed) is refused
+    with `409 build.freeFiltered` when the filter rejects it or cannot read
+    it. The user's approval stands in for the quick review, which is not
+    asked for again. A discard that fails keeps the rejection's reason in
+    the card's `detail`.
+  - **The page says the filter's rules and the fixed notes in the user's
+    language** (`moved.rules`, `moved.note`); `detail` stays in English for
+    Claude's redo, and is shown as is only for a failure's output or the
+    review's own reasons (written in the user's language by the review).
+  - **Claude's redo reads what was found between marker lines with a
+    random tag**, as the review reads the diff.
+  - **A cancel or a stop that came before the review starts no session.**
+  - **Not changed, said here:** the review does not take a place in the
+    shared limit of sessions (it runs while its card holds its place in the
+    build, one at most per running card); "redone by Claude" in the summary
+    counts the cards moved to Claude, also one cancelled or capped after
+    the move; the reserve's cards are not in the summary (they are Claude's
+    cards); the filter's test rule counts test-case lines, so a test
+    replaced by an empty one, or a whole test file removed while a case is
+    added elsewhere, passes, and options such as `{ skip: true }`,
+    `ctx.skip()` or coverage ignores are not read (the review and the
+    checks remain).
+- **Claude's redo reads why**: the moved card's reason, and the filter's
+  rules, the review's reasons or the failure as data (redacted, without
+  absolute paths, at most 1500 characters).
+- **The summary is computed from the cards** (`workersSummary` in the
+  build's view, `src/builds/summary.ts`), not stored, so it reads the same
+  after a restart. Per provider: cards given to it, done, redone by Claude
+  (of which filtered and rejected by the review), never started (no budget
+  or exhausted at the start), its requests (a lower bound, as M1 counts
+  them) and its tokens (input and output, cache not counted); and the
+  reviews' calls and tokens. The page shows it under the board while the
+  build runs and when it ends.

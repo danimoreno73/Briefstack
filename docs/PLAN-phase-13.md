@@ -19,8 +19,9 @@ made without the user goes in decisions.md, "Decisiones sin Dani (fase 13)".
 
 ## 0. Status
 
-Updated 2026-12-13 (step 47: one switch for the reserve too, by the user's
-decision of 2026-12-13; M4 and M5 before H0's real result; M3 waits for it).
+Updated 2026-12-14 (step 47: one switch for the reserve too, by the user's
+decision of 2026-12-13; M4 and M5 done before H0's real result; M3 and M6
+wait for it).
 
 | # | Milestone | State |
 |---|---|---|
@@ -30,7 +31,7 @@ decision of 2026-12-13; M4 and M5 before H0's real result; M3 waits for it).
 | M3 | Codex as a card's worker, without its shell (**only if H0's real result allows it**; otherwise dropped on the server and the user decides, the brief's §2.3) | not started; **waits for H0's real result** |
 | One switch | The project's free-workers switch also gates phase 12's reserve (the user's decision of 2026-12-13) | done in step 47 |
 | M4 | Budgets, 429 handling, the fall back to Claude from scratch, Codex's limit answer | done in step 47, before H0's real result by the user's decision (Codex's limit only as a tested function; the reset of OpenRouter's day is a documented guess for M6's real check to measure) |
-| M5 | Quality: `freeFixRounds`, the fixed filter, the quick Claude review, the summary per worker | not started |
+| M5 | Quality: `freeFixRounds`, the fixed filter, the quick Claude review, the summary per worker | done in step 47, before H0's real result by the user's decision (the filter has no setting; the review is on by default; the reserve at the threshold is unchanged) |
 | M6 | Docs (`docs/server.md`, README, `docs/api.md`, CHANGELOG) and the real check `check-build-free.ts`, prepared, not run | not started |
 | Real | The real checks, run by the user inside the container | not started |
 | Accepted | The user's acceptance; version 1.5.0 | not started |

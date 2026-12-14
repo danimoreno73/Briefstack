@@ -842,6 +842,16 @@ Each item ends with its source, in one of three forms:
   - In the same first run of `cae8bca`, once each: `codex-runner.test.ts`
     (a cancel ends the whole process tree) and `builds.spec.ts:114` (apply
     and revert). The rerun of the whole suite was clean.
+  - Step 47 (phase 13, M5), with the machine loaded by other programs:
+    `builds.spec.ts:114` (apply and revert) timed out at 30 s twice in the
+    full e2e with the default workers (14.6 s in an earlier run), and
+    passed with `--workers=2`; and `tests/unit/builds-workers.test.ts`,
+    "the reserve takes the cards at the threshold", left its second card
+    waiting once in the full suite, then passed 3 of 3 alone (M5 does not
+    touch the reserve's cards); in the next full run, "runs at most the
+    provider's cards at once" in the same file left one card waiting.
+    Neither failed again in two more full runs with a capture of each
+    card's state and reason, so their reason was not seen.
 
 ### Real checks (`scripts/real/`)
 

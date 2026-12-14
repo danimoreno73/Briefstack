@@ -86,6 +86,31 @@ Claude Code 2.1.286); the image's `npm ci` picks the new lockfile.
     a restart; Settings shows it, and the requests a card needs.
   - Codex's limit message is read by a tested function only; Codex runs no
     card before M3.
+- **The quality of a free worker's card** (phase 13, M5; no server change):
+  - After failed checks the worker gets `freeFixRounds` fix rounds (in
+    `config.json`, 0 to 2, default 1); still failing, or any other failed
+    round, Claude redoes the card from scratch and the card says why.
+  - **A fixed filter in code, which no setting turns off**, reads the
+    worker's diff before the join and rejects it when it changes a file
+    outside the card's area or in a sensitive area, removes tests or skips
+    or focuses one, adds a lint or type suppression, touches the checks'
+    configuration (lint, tsconfig, the test runners', CI, `package.json`),
+    or changes more than `freeDiffMaxLines` lines (`config.json`, default
+    400). Claude then redoes the card, with the rule on it.
+  - **A quick Claude review**, on by default and chosen on the start page:
+    one call with no tools reads the card and its diff and answers `apto`
+    or `no apto` with reasons; `no apto`, or a review that cannot run, has
+    Claude redo the card with those reasons. Its calls and tokens count in
+    the summary. Over the threshold with a reserve, a free card whose review
+    is on waits for Claude, as a sensitive card does (with the review off it
+    goes on).
+  - A free worker's change left waiting for the user still passes the
+    filter when approved by hand: one it rejects is refused
+    (`409 build.freeFiltered`).
+  - The build's page and `GET /api/builds/:id` (`workersSummary`) show, per
+    free worker, its cards done, redone by Claude, rejected by the filter or
+    the review, never started, its requests and tokens.
+  - Claude's cards and phase 12's reserve at the threshold are unchanged.
 - **One switch for a project's code** (the user's decision of 2026-12-13;
   **changed from 1.4.x**): a project's free-workers switch now also gates
   phase 12's reserve. With it off (the default) the start page offers no
